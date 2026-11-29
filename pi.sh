@@ -25,7 +25,7 @@ _pi() {
         COMPREPLY=($(compgen -W "$flags" -- "$cur")); return
     fi
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "build" -- "$cur")); return
+        COMPREPLY=($(compgen -W "build help" -- "$cur")); return
     fi
 }
 complete -o filenames -F _pi pi
@@ -60,6 +60,37 @@ build_image() {
 case "${1:-}" in
     build)
         build_image
+        exit 0
+        ;;
+    help)
+        cat <<'HELP'
+pi — containerized pi wrapper (pi-sandbox image, podman)
+
+usage: pi [build|help] [pi-args...]
+
+  pi                start an interactive pi session for the current directory
+  pi build          rebuild the pi-sandbox image, then prune dangling images
+  pi help           this help (wrapper only — not passed to pi)
+  pi <pi-args>      anything else is passed to the real pi inside the container
+
+  common pi-args:
+    -r, --resume        open the session selector for this project
+    -c, --continue      continue the most recent session
+    -p "prompt"         non-interactive one-shot prompt
+    --help              real pi's CLI help
+
+state (all survives rebuilds):
+  current dir       mounted at the same path in the container; sessions are
+                    stored per host directory: ~/.pi/agent/sessions/--<path>--
+  pi-agent-home     volume — auth, sessions, settings
+  pi-npm-global     volume — runtime-installed npm globals
+  .env              API keys, passed via podman --env-file (git-ignored)
+
+examples:
+  pi -r                 resume a session of this project
+  pi build && pi        rebuild the image, then chat
+  pi --version          pi version inside the image
+HELP
         exit 0
         ;;
 esac
