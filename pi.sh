@@ -53,6 +53,8 @@ IMAGE=pi-sandbox
 build_image() {
     echo "Building $IMAGE image..."
     podman build -t "$IMAGE" -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR"
+    # Drop dangling leftovers (previous untagged builds); tagged images are untouched.
+    podman image prune -f >/dev/null
 }
 
 case "${1:-}" in
@@ -69,12 +71,16 @@ fi
 # Direct podman run — no podman-compose wrapper, no banner, faster startup.
 # Same mounts/env the compose file had: workspace bind mount, persistent agent
 # home, persistent npm globals, OSC 52 clipboard, no capabilities.
+# Mount at the real host path (not /workspace) so sessions are bucketed per project.
+CONTAINER_NAME="pi-$(basename "$PWD")-$$"
 exec podman run --rm -it \
+    --name "$CONTAINER_NAME" \
+    --hostname "$CONTAINER_NAME" \
     --env-file "$SCRIPT_DIR/.env" \
     -e PI_CLIPBOARD_OSC52=1 \
     --cap-drop=ALL \
-    -v "$PWD:/workspace" \
+    -v "$PWD:$PWD" \
     -v pi-agent-home:/root/.pi/agent \
     -v pi-npm-global:/opt/npm-global \
-    -w /workspace \
+    -w "$PWD" \
     "$IMAGE" "$@"
