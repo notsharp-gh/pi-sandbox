@@ -56,6 +56,29 @@ container — `pi --help` shows pi's own CLI help.
 Sessions live under `sessions/--<encoded-host-path>--/` inside the
 `pi-agent-home` volume, one bucket per project directory.
 
+## Run inside tmux
+
+tmux can report `Shift+Enter`, `Ctrl+Enter`, and plain `Enter` as the same key.
+Enable extended keys so pi can distinguish them (see pi's `docs/tmux.md` and
+[issue #5188](https://github.com/earendil-works/pi/issues/5188)):
+
+```tmux
+set -g extended-keys on
+set -g extended-keys-format csi-u   # tmux 3.5+; omit on 3.2-3.4
+```
+
+Applies server-wide — restart the tmux server (`tmux kill-server`) after changing it.
+Verify: Shift+Enter inserts a newline, Enter submits. Without this, paste of multiline
+text can leak raw key sequences like `[27;5;106~` into the input.
+
+## Backup
+
+History lives only in this directory until you add a remote:
+
+```sh
+git remote add origin <url> && git push -u origin master
+```
+
 ## Files
 
 | File | Purpose |
