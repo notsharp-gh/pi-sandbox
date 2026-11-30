@@ -104,10 +104,14 @@ fi
 # home, persistent npm globals, OSC 52 clipboard, no capabilities.
 # Mount at the real host path (not /workspace) so sessions are bucketed per project.
 CONTAINER_NAME="pi-$(basename "$PWD")-$$"
+# Pass .env (API keys) only when present — podman --env-file errors on a missing
+# file. OAuth logins (auth.json in the agent-home volume) need no .env.
+ENVFILE="$SCRIPT_DIR/.env"
+[ -f "$ENVFILE" ] || ENVFILE=
 exec podman run --rm -it \
     --name "$CONTAINER_NAME" \
     --hostname "$CONTAINER_NAME" \
-    --env-file "$SCRIPT_DIR/.env" \
+    ${ENVFILE:+--env-file} ${ENVFILE:+"$ENVFILE"} \
     -e PI_CLIPBOARD_OSC52=1 \
     --cap-drop=ALL \
     -v "$PWD:$PWD" \
