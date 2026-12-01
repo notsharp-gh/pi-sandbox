@@ -1,0 +1,15 @@
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
+  && rm -rf /var/lib/apt/lists/* \
+  && git config --system --add safe.directory '*'
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.7.0
+
+# Runtime `npm i -g` lands in the pi-npm-global named volume (podman-managed,
+# container-only path — persists across sessions, never touches the host)
+ENV NPM_CONFIG_PREFIX=/opt/npm-global
+ENV PATH="/opt/npm-global/bin:${PATH}"
+
+WORKDIR /workspace
+ENTRYPOINT ["pi"]
