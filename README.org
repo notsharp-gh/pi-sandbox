@@ -38,6 +38,7 @@ Setup also installs every uncommented entry from ~packages.txt~ into the shared 
 ./pi_setup.sh --packages openwiki   # install only the named sources
 ./pi_setup.sh --interactive         # pick packages interactively (TTY)
 ./pi_setup.sh --no-packages         # skip package installation
+./pi_setup.sh --sync                # reconcile packages.txt with installed packages
 #+end_src
 
 Already-declared packages are detected and skipped, so re-runs are idempotent.
