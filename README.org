@@ -32,6 +32,16 @@ The host stays clean: pi and its dependencies live in an image, your project is 
 exec bash       # pick up completion in the current shell
 #+end_src
 
+Setup also installs every uncommented entry from ~packages.txt~ into the shared volume (currently ~openwiki~ and ~pi-web-access~). Selection flags:
+
+#+begin_src sh
+./pi_setup.sh --packages openwiki   # install only the named sources
+./pi_setup.sh --interactive         # pick packages interactively (TTY)
+./pi_setup.sh --no-packages         # skip package installation
+#+end_src
+
+Already-declared packages are detected and skipped, so re-runs are idempotent.
+
 Put your API key in ~.env~ (git-ignored):
 
 #+begin_src
