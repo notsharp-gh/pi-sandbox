@@ -68,12 +68,14 @@ _pi_setup() {
             COMPREPLY=($(compgen -W "${names[*]}" -- "$cur"))
             return ;;
     esac
-    if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W "$flags" -- "$cur"))
-        return
-    fi
+    local w taken=0
+    for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
+        case $w in --packages|--no-packages|--interactive|--sync) taken=1 ;; esac
+    done
+    [ "$taken" -eq 1 ] && return
+    COMPREPLY=($(compgen -W "$flags" -- "$cur"))
 }
-complete -o bashdefault -o default -o filenames -F _pi_setup pi_setup.sh ./pi_setup.sh 2>/dev/null
+complete -o filenames -F _pi_setup pi_setup.sh ./pi_setup.sh 2>/dev/null
 COMPLETION
             exit 0 ;;
         --interactive)
@@ -188,18 +190,17 @@ trap 'rm -f "$PKG_T_ALL" "$PKG_T_OPT" "$PKG_T_SEL" "$PKG_T_PICK"' EXIT
 
 install_one_package() {
     pkg=$1
-    if podman run --rm -v pi-agent-home:/root/.pi/agent -e PKG_CHECK="$pkg" pi-sandbox \
-        sh -c 'grep -qF "\"$PKG_CHECK\"" /root/.pi/agent/settings.json 2>/dev/null'; then
+    if podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint grep pi-sandbox \
+        -qF "\"$pkg\"" /root/.pi/agent/settings.json 2>/dev/null; then
         echo "packages: $pkg already installed"
         return 0
     fi
     echo "packages: installing $pkg ..."
-    podman run --rm -v pi-agent-home:/root/.pi/agent pi-sandbox pi install "$pkg"
+    podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint pi pi-sandbox install "$pkg"
 }
 
 sync_packages_file() {
-    declarations=$(podman run --rm -v pi-agent-home:/root/.pi/agent pi-sandbox \
-        node -e 'const s = require("/root/.pi/agent/settings.json"); const p = s.packages || []; if (!Array.isArray(p)) { console.error("settings.json: packages is not an array"); process.exit(1); } p.forEach((x) => console.log(x));') || {
+    declarations=$(podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint node pi-sandbox -e 'const s = require("/root/.pi/agent/settings.json"); const p = s.packages || []; if (!Array.isArray(p)) { console.error("settings.json: packages is not an array"); process.exit(1); } p.forEach((x) => console.log(x));') || {
         echo "error: failed to read package declarations from the volume" >&2
         exit 1
     }
