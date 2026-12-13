@@ -118,6 +118,82 @@ COMPLETION
     shift
 done
 
+sync_packages_file() {
+    declarations=$(podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint node pi-sandbox -e 'const s = require("/root/.pi/agent/settings.json"); const p = s.packages || []; if (!Array.isArray(p)) { console.error("settings.json: packages is not an array"); process.exit(1); } p.forEach((x) => console.log(x));') || {
+        echo "error: failed to read package declarations from the volume" >&2
+        exit 1
+    }
+
+    tmp_new=$PKG_T_PICK
+    summary_added=0
+    summary_adopted=0
+
+    while IFS= read -r line || [ -n "$line" ]; do
+        stripped=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        if [ -z "$stripped" ]; then
+            printf '%s\n' "$line" >> "$tmp_new"
+            continue
+        fi
+        case $stripped in
+            \#*)
+                entry=$(printf '%s' "$stripped" | sed 's/^#[[:space:]]*//')
+                case $entry in
+                    npm:*|git:*|https://*|http://*|./*|../*)
+                        if [ -n "$declarations" ] && printf '%s\n' "$declarations" | grep -qxF -e "$entry"; then
+                            printf '%s\n' "$entry" >> "$tmp_new"
+                            summary_adopted=$((summary_adopted + 1))
+                        else
+                            printf '%s\n' "$line" >> "$tmp_new"
+                        fi
+                        ;;
+                    *)
+                        printf '%s\n' "$line" >> "$tmp_new"
+                        ;;
+                esac
+                ;;
+            *)
+                printf '%s\n' "$stripped" >> "$tmp_new"
+                ;;
+        esac
+    done < "$PACKAGES_FILE"
+
+    if [ -n "$declarations" ]; then
+        while IFS= read -r decl; do
+            [ -n "$decl" ] || continue
+            if grep -qxF -e "$decl" "$tmp_new" >/dev/null 2>&1; then
+                continue
+            fi
+            printf '%s\n' "$decl" >> "$tmp_new"
+            summary_added=$((summary_added + 1))
+        done <<EOF_DECL
+$declarations
+EOF_DECL
+    fi
+
+    if [ "$summary_added" -eq 0 ] && [ "$summary_adopted" -eq 0 ]; then
+        echo "packages: packages.txt already in sync with installed packages"
+        return 0
+    fi
+    mv "$tmp_new" "$PACKAGES_FILE"
+    echo "packages: synced packages.txt with installed packages (+ added: $summary_added, ~ adopted: $summary_adopted)"
+    echo "packages: packages.txt is tracked — review with: git diff packages.txt"
+}
+
+# Sync mode: reconcile packages.txt with the volume and exit — no bootstrap steps.
+if [ "$PKG_MODE" = sync ]; then
+    if [ ! -f "$PACKAGES_FILE" ]; then
+        echo "error: cannot sync: $PACKAGES_FILE not found" >&2
+        exit 1
+    fi
+    PKG_T_ALL=$(mktemp)
+    PKG_T_OPT=$(mktemp)
+    PKG_T_SEL=$(mktemp)
+    PKG_T_PICK=$(mktemp)
+    trap 'rm -f "$PKG_T_ALL" "$PKG_T_OPT" "$PKG_T_SEL" "$PKG_T_PICK"' EXIT
+    sync_packages_file
+    exit 0
+fi
+
 # 1. Wrapper on PATH: ~/.local/bin/pi -> this pi.sh (ln -sf cannot accumulate)
 mkdir -p "$HOME/.local/bin"
 ln -sf "$SCRIPT_DIR/pi.sh" "$HOME/.local/bin/pi"
@@ -199,80 +275,15 @@ install_one_package() {
     podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint pi pi-sandbox install "$pkg"
 }
 
-sync_packages_file() {
-    declarations=$(podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint node pi-sandbox -e 'const s = require("/root/.pi/agent/settings.json"); const p = s.packages || []; if (!Array.isArray(p)) { console.error("settings.json: packages is not an array"); process.exit(1); } p.forEach((x) => console.log(x));') || {
-        echo "error: failed to read package declarations from the volume" >&2
-        exit 1
-    }
-
-    tmp_new=$PKG_T_PICK
-    summary_added=0
-    summary_adopted=0
-
-    while IFS= read -r line || [ -n "$line" ]; do
-        stripped=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-        if [ -z "$stripped" ]; then
-            printf '%s\n' "$line" >> "$tmp_new"
-            continue
-        fi
-        case $stripped in
-            \#*)
-                entry=$(printf '%s' "$stripped" | sed 's/^#[[:space:]]*//')
-                case $entry in
-                    npm:*|git:*|https://*|http://*|./*|../*)
-                        if [ -n "$declarations" ] && printf '%s\n' "$declarations" | grep -qxF -e "$entry"; then
-                            printf '%s\n' "$entry" >> "$tmp_new"
-                            summary_adopted=$((summary_adopted + 1))
-                        else
-                            printf '%s\n' "$line" >> "$tmp_new"
-                        fi
-                        ;;
-                    *)
-                        printf '%s\n' "$line" >> "$tmp_new"
-                        ;;
-                esac
-                ;;
-            *)
-                printf '%s\n' "$stripped" >> "$tmp_new"
-                ;;
-        esac
-    done < "$PACKAGES_FILE"
-
-    if [ -n "$declarations" ]; then
-        while IFS= read -r decl; do
-            [ -n "$decl" ] || continue
-            if grep -qxF -e "$decl" "$tmp_new" >/dev/null 2>&1; then
-                continue
-            fi
-            printf '%s\n' "$decl" >> "$tmp_new"
-            summary_added=$((summary_added + 1))
-        done <<EOF_DECL
-$declarations
-EOF_DECL
-    fi
-
-    if [ "$summary_added" -eq 0 ] && [ "$summary_adopted" -eq 0 ]; then
-        echo "packages: packages.txt already in sync with installed packages"
-        return 0
-    fi
-    mv "$tmp_new" "$PACKAGES_FILE"
-    echo "packages: synced packages.txt with installed packages (+ added: $summary_added, ~ adopted: $summary_adopted)"
-    echo "packages: packages.txt is tracked — review with: git diff packages.txt"
-}
-
 install_packages_step() {
     PKG_T_ALL=$(mktemp)
     PKG_T_OPT=$(mktemp)
     PKG_T_SEL=$(mktemp)
     PKG_T_PICK=$(mktemp)
+    trap 'rm -f "$PKG_T_ALL" "$PKG_T_OPT" "$PKG_T_SEL" "$PKG_T_PICK"' EXIT
 
     if [ ! -f "$PACKAGES_FILE" ]; then
         echo "packages: $PACKAGES_FILE not found, skipping package step"
-        return 0
-    fi
-
-    if [ "$PKG_MODE" = sync ]; then
-        sync_packages_file
         return 0
     fi
 

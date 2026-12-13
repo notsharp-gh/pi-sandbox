@@ -25,7 +25,7 @@ _pi() {
         COMPREPLY=($(compgen -W "$flags" -- "$cur")); return
     fi
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "build help" -- "$cur")); return
+        COMPREPLY=($(compgen -W "build sync help" -- "$cur")); return
     fi
 }
 complete -o filenames -F _pi pi
@@ -62,14 +62,18 @@ case "${1:-}" in
         build_image
         exit 0
         ;;
+    sync)
+        exec "$SCRIPT_DIR/pi_setup.sh" --sync
+        ;;
     help)
         cat <<'HELP'
 pi — containerized pi wrapper (pi-sandbox image, podman)
 
-usage: pi [build|help] [pi-args...]
+usage: pi [build|sync|help] [pi-args...]
 
   pi                start an interactive pi session for the current directory
   pi build          rebuild the pi-sandbox image, then prune dangling images
+  pi sync           reconcile packages.txt with installed packages (volume)
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
 
