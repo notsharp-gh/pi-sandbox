@@ -87,6 +87,23 @@ re-setups never lose state: volumes keep auth, sessions, runtimes, and the
 policy. ~pi build~ is even safe while a session is running — the running
 container keeps its image; new sessions use the new one.
 
+** Poking around safely
+
+A throwaway shell in the image with /nothing/ mounted — every change lands in
+the container's disposable layer and vanishes on exit:
+
+#+begin_src sh
+podman run --rm -it --entrypoint bash pi-sandbox   # or: pi-sandbox -- bash
+#+end_src
+
+Contrast with a session container (~pi~): there ~$PWD~ is your /real/ host
+project (bind mount — writes go straight to your files), and
+~/root/.pi/agent~, ~/opt/asdf~, and ~/opt/npm-global~ are shared volumes
+whose contents persist into every future session. ~podman exec -it
+<container> bash~ drops you into a running session with all of that mounted —
+experiment there only deliberately. Add ~--network none~ to the playground
+command for a fully hermetic variant.
+
 * How it works
 
 - *Container lifecycle* — one ~podman run --rm -it~ per invocation; the image is code, volumes are state, and nothing needs cleanup afterwards.
