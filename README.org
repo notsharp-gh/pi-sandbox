@@ -1,10 +1,11 @@
 #+TITLE: pi-sandbox
+#+STARTUP: inlineimages
 
 #+BEGIN_QUOTE
 Run the [[https://github.com/earendil-works/pi][pi coding agent]] in podman sandboxes — ephemeral containers, per-project sessions, persistent auth & state via named volumes.
 #+END_QUOTE
 
-[[https://img.shields.io/badge/pi-1.7.0-blue][pi 1.7.0]] · [[https://img.shields.io/badge/asdf-0.20.2-orange][asdf 0.20.2]] · [[https://img.shields.io/badge/podman-4%2B-purple][podman 4+]] · [[https://img.shields.io/badge/POSIX-sh-green][POSIX sh]]
+[[https://img.shields.io/badge/pi-1.7.0-blue.svg]] · [[https://img.shields.io/badge/asdf-0.20.2-orange.svg]] · [[https://img.shields.io/badge/podman-4%2B-purple.svg]] · [[https://img.shields.io/badge/POSIX-sh-green.svg]]
 
 * Why
 
