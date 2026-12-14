@@ -1,4 +1,4 @@
-# pi packages installed by pi_setup.sh (step 7).
+# pi packages installed by pi_setup.sh (step 8).
 # One npm:<source> per line. Uncommented lines install automatically on a
 # bare ./pi_setup.sh run. Commented lines are optional: they appear in the
 # --interactive picker and can be installed via --packages <source>.
@@ -8,5 +8,5 @@ npm:pi-web-access
 npm:@narumitw/pi-plan-mode
 npm:modern-web-guidance
 npm:@narumitw/pi-usage
-# npm:pi-co-authored-by
+npm:pi-co-authored-by
 # npm:@scope/pi-tools
