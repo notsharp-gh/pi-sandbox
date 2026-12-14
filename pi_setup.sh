@@ -9,6 +9,14 @@
 #   ./pi_setup.sh --interactive    # pick packages interactively (TTY)
 set -eu
 
+# Host-only guard: this bootstraps the *host* (PATH symlink, bashrc, image,
+# volumes). Inside a session container it would silently no-op into ephemeral
+# state (/run/.containerenv = podman, /.dockerenv = docker).
+if [ -f /run/.containerenv ] || [ -f /.dockerenv ]; then
+    echo "error: pi_setup.sh is a host command — run it on the host, not inside a container" >&2
+    exit 1
+fi
+
 resolve_dir() {
     _p=$1
     while [ -L "$_p" ]; do

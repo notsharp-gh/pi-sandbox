@@ -64,6 +64,28 @@ pi -p "prompt"  # one-shot non-interactive prompt
 
 Anything other than ~build~ / ~help~ is passed through to the real pi inside the container — ~pi --help~ shows pi's own CLI help.
 
+** When to run what
+
+All wrapper commands are host commands — run them on the host, never inside a
+session container. They are safe in any order: every step is idempotent,
+nothing rebuilds an image that exists, and no command ever touches your
+volumes' state.
+
+| Situation                                            | Command         |
+|------------------------------------------------------+-----------------|
+| fresh machine / first clone (once)                   | ~./pi_setup.sh~ |
+| daily sessions                                        | ~pi~            |
+| ~pi~ warns /setup missing or outdated/                | ~./pi_setup.sh~ |
+| image inputs changed (~Dockerfile.pi~, ~entrypoint.sh~, pins) | ~pi build~ |
+| periodic security refresh (Debian/Node patches)      | ~pi build~      |
+| verify without rebuilding                             | ~tests/smoke.sh~ |
+
+~pi~ only builds an image that is missing; ~pi_setup.sh~ likewise — so a pull
+that changes ~Dockerfile.pi~ needs an explicit ~pi build~. Rebuilds and
+re-setups never lose state: volumes keep auth, sessions, runtimes, and the
+policy. ~pi build~ is even safe while a session is running — the running
+container keeps its image; new sessions use the new one.
+
 * How it works
 
 - *Container lifecycle* — one ~podman run --rm -it~ per invocation; the image is code, volumes are state, and nothing needs cleanup afterwards.
