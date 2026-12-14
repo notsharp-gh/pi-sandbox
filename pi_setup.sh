@@ -2,7 +2,7 @@
 # pi_setup.sh — one-time bootstrap for the pi container wrapper.
 # Safe to re-run any number of times: every step is guarded and idempotent.
 #
-# Package installation (step 7) is driven by packages.txt in this directory:
+# Package installation (step 8) is driven by packages.txt in this directory:
 #   ./pi_setup.sh                  # auto: install every uncommented entry
 #   ./pi_setup.sh --packages a,b   # install only the named sources
 #   ./pi_setup.sh --no-packages    # skip package installation
@@ -29,7 +29,7 @@ usage() {
     cat <<'USAGE'
 usage: ./pi_setup.sh [--packages a,b | --no-packages | --interactive]
 
-Package installation (step 7) is driven by packages.txt:
+Package installation (step 8) is driven by packages.txt:
   (none)          auto: install every uncommented packages.txt entry
   --packages a,b  install only the named sources (must exist in packages.txt)
   --no-packages   skip package installation
@@ -119,7 +119,7 @@ COMPLETION
 done
 
 sync_packages_file() {
-    declarations=$(podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint node pi-sandbox -e 'const s = require("/root/.pi/agent/settings.json"); const p = s.packages || []; if (!Array.isArray(p)) { console.error("settings.json: packages is not an array"); process.exit(1); } p.forEach((x) => console.log(x));') || {
+    declarations=$(podman run --rm -v pi-agent-home:/root/.pi/agent pi-sandbox -- node -e 'const s = require("/root/.pi/agent/settings.json"); const p = s.packages || []; if (!Array.isArray(p)) { console.error("settings.json: packages is not an array"); process.exit(1); } p.forEach((x) => console.log(x));') || {
         echo "error: failed to read package declarations from the volume" >&2
         exit 1
     }
@@ -259,7 +259,41 @@ else
     echo "podman:   not found, skipping image build"
 fi
 
-# 7. Install pi packages from packages.txt (inside the container; state on the volume)
+# 7. System-wide instructions: agent/AGENTS.md -> pi-agent-home volume.
+#    pi reads <agent-dir>/AGENTS.md in every session, across all projects,
+#    so installing it once here makes the version policy persistent. The
+#    volume copy is never clobbered: refresh it manually if you edit the repo
+#    copy (see the 'differs' notice below).
+if [ -f "$SCRIPT_DIR/agent/AGENTS.md" ] && command -v podman >/dev/null 2>&1; then
+    agents_state=$(podman run --rm \
+        -v pi-agent-home:/root/.pi/agent \
+        -v "$SCRIPT_DIR/agent:/src:ro" \
+        --entrypoint sh pi-sandbox -c '
+            if [ ! -f /root/.pi/agent/AGENTS.md ]; then
+                cp /src/AGENTS.md /root/.pi/agent/AGENTS.md
+                echo installed
+            elif [ "$(sha256sum < /root/.pi/agent/AGENTS.md)" = "$(sha256sum < /src/AGENTS.md)" ]; then
+                echo same
+            else
+                echo differs
+            fi
+        ') || agents_state=error
+    case "$agents_state" in
+        installed)
+            echo "agents:   installed AGENTS.md into the pi-agent-home volume" ;;
+        same)
+            echo "agents:   AGENTS.md already in sync" ;;
+        differs)
+            echo "agents:   volume AGENTS.md differs from agent/AGENTS.md — not overwritten"
+            echo "agents:   refresh with: podman run --rm -v pi-agent-home:/root/.pi/agent -v \"$SCRIPT_DIR/agent:/src:ro\" --entrypoint sh pi-sandbox -c 'cp /src/AGENTS.md /root/.pi/agent/AGENTS.md'" ;;
+        *)
+            echo "agents:   warning: could not install AGENTS.md into the volume" ;;
+    esac
+elif [ ! -f "$SCRIPT_DIR/agent/AGENTS.md" ]; then
+    echo "agents:   agent/AGENTS.md not found, skipping policy install"
+fi
+
+# 8. Install pi packages from packages.txt (inside the container; state on the volume)
 PKG_FAILED=0
 PKG_T_ALL= PKG_T_OPT= PKG_T_SEL= PKG_T_PICK=
 trap 'rm -f "$PKG_T_ALL" "$PKG_T_OPT" "$PKG_T_SEL" "$PKG_T_PICK"' EXIT
@@ -272,7 +306,7 @@ install_one_package() {
         return 0
     fi
     echo "packages: installing $pkg ..."
-    podman run --rm -v pi-agent-home:/root/.pi/agent --entrypoint pi pi-sandbox install "$pkg"
+    podman run --rm -v pi-agent-home:/root/.pi/agent pi-sandbox install "$pkg"
 }
 
 install_packages_step() {
@@ -422,6 +456,8 @@ fi
 echo
 if [ "$PKG_FAILED" -ne 0 ]; then
     echo "Done (with package install errors). Run 'exec bash' to pick up bash completion in your current shell."
+    echo "(.setup-done not written — fix and re-run so 'pi' stops warning about setup)"
     exit 1
 fi
+touch "$SCRIPT_DIR/.setup-done" 2>/dev/null || true
 echo "Done. Run 'exec bash' to pick up bash completion in your current shell."

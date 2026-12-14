@@ -88,6 +88,8 @@ state (all survives rebuilds):
                     stored per host directory: ~/.pi/agent/sessions/--<path>--
   pi-agent-home     volume — auth, sessions, settings
   pi-npm-global     volume — runtime-installed npm globals
+  pi-asdf           volume — asdf runtimes, plugins, shims (per-project
+                    versions via .tool-versions; default pin baked in image)
   .env              API keys, passed via podman --env-file (git-ignored)
 
 examples:
@@ -105,13 +107,22 @@ fi
 
 # Direct podman run — no podman-compose wrapper, no banner, faster startup.
 # Same mounts/env the compose file had: workspace bind mount, persistent agent
-# home, persistent npm globals, OSC 52 clipboard, no capabilities.
+# home, npm globals, and asdf runtimes, OSC 52 clipboard, no capabilities.
 # Mount at the real host path (not /workspace) so sessions are bucketed per project.
 CONTAINER_NAME="pi-$(basename "$PWD")-$$"
 # Pass .env (API keys) only when present — podman --env-file errors on a missing
 # file. OAuth logins (auth.json in the agent-home volume) need no .env.
 ENVFILE="$SCRIPT_DIR/.env"
 [ -f "$ENVFILE" ] || ENVFILE=
+
+# Setup guard: warn (never block) when bootstrap hasn't run or is older than
+# the setup script itself — a pull that changes pi_setup.sh re-triggers this.
+# Re-running ./pi_setup.sh (idempotent) touches .setup-done and silences it.
+if [ ! -f "$SCRIPT_DIR/.setup-done" ] || [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
+    echo "pi: setup missing or outdated — run ./pi_setup.sh from $SCRIPT_DIR" >&2
+    echo "pi: for the version policy & pi packages; starting anyway" >&2
+fi
+
 exec podman run --rm -it \
     --name "$CONTAINER_NAME" \
     --hostname "$CONTAINER_NAME" \
@@ -121,5 +132,6 @@ exec podman run --rm -it \
     -v "$PWD:$PWD" \
     -v pi-agent-home:/root/.pi/agent \
     -v pi-npm-global:/opt/npm-global \
+    -v pi-asdf:/opt/asdf \
     -w "$PWD" \
     "$IMAGE" "$@"

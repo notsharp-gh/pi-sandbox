@@ -1,15 +1,81 @@
-FROM node:24-bookworm-slim
+# pi-sandbox — pure Debian + asdf.
+#
+# Division of state:
+#   image  (code, rebuilt from this file): asdf core (pinned, checksummed),
+#          the nodejs plugin, pi (pinned), the default runtime pin
+#          (/root/.tool-versions), and a pre-installed pinned Node in /opt/asdf.
+#   volume (pi-asdf, mounted at /opt/asdf): installed runtimes, plugins,
+#          shims — survives container exits and image rebuilds.
+#
+# Every runtime — including the Node pi runs on — is asdf-managed. Projects
+# pin their own versions with a .tool-versions file (asdf walks up from the
+# working directory and finally falls back to /root/.tool-versions). A fresh
+# pi-asdf volume is seeded from the image's baked /opt/asdf content by
+# podman's copy-on-first-use; if that ever fails, the entrypoint installs the
+# pinned Node from the network before starting pi.
 
+# --- pi builder: throwaway Node, just to npm-install pi --------------------
+# (Final image contains no Node outside asdf; pi's runtime Node comes from
+# the pi-asdf volume. Builder uses the same major as the runtime pin.)
+FROM node:24-bookworm-slim AS pi-builder
+ARG PI_VERSION=1.7.0
+RUN npm install -g --ignore-scripts --prefix /pi-root \
+      "@earendil-works/pi-coding-agent@${PI_VERSION}"
+
+# --- the image ---------------------------------------------------------------
+FROM debian:bookworm-slim
+
+ARG ASDF_VERSION=0.20.2
+ARG NODE_VERSION=24.24.0
+# sha256 digests of the asdf release tarballs (github.com/asdf-vm/asdf/releases)
+ARG ASDF_SHA256_AMD64=6d45e6fab12f50a259b5643adf06a2e77af30a87300b4402440eda09af467a6d
+ARG ASDF_SHA256_ARM64=356e135a608bdfba34038c1f18c4b82434d7b6d546e30dbf372c61baaa2f442c
+
+# git: asdf plugin clones + bind-mounted repos; curl/gawk/xz-utils:
+# asdf-nodejs / node-build downloads, scripts, and tarball extraction;
+# ripgrep: pi's grep tool. Checksums use coreutils sha256sum (in base).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
+  && apt-get install -y --no-install-recommends \
+       ca-certificates curl gawk git ripgrep xz-utils \
   && rm -rf /var/lib/apt/lists/* \
   && git config --system --add safe.directory '*'
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.7.0
 
-# Runtime `npm i -g` lands in the pi-npm-global named volume (podman-managed,
-# container-only path — persists across sessions, never touches the host)
-ENV NPM_CONFIG_PREFIX=/opt/npm-global
-ENV PATH="/opt/npm-global/bin:${PATH}"
+# asdf core — pinned release binary, checksum-verified (code lives in image)
+RUN set -eu; \
+    case "$(uname -m)" in \
+      x86_64)  arch=amd64; sha="${ASDF_SHA256_AMD64}" ;; \
+      aarch64) arch=arm64; sha="${ASDF_SHA256_ARM64}" ;; \
+      *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/asdf.tar.gz \
+      "https://github.com/asdf-vm/asdf/releases/download/v${ASDF_VERSION}/asdf-v${ASDF_VERSION}-linux-${arch}.tar.gz"; \
+    echo "${sha}  /tmp/asdf.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/asdf.tar.gz -C /usr/local/bin; \
+    chmod 0755 /usr/local/bin/asdf; \
+    rm -f /tmp/asdf.tar.gz; \
+    asdf version
+
+# asdf data dir (installs, plugins, shims) = the pi-asdf volume.
+# Runtime `npm i -g` still lands in the pi-npm-global volume (podman-managed,
+# container-only path — persists across sessions, never touches the host).
+ENV ASDF_DATA_DIR=/opt/asdf \
+    NPM_CONFIG_PREFIX=/opt/npm-global \
+    PATH="/opt/asdf/shims:/opt/npm-global/bin:/opt/pi/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Default runtime pin — image layer, so it is deterministic and refreshed by
+# rebuilds. Projects override it with their own .tool-versions.
+RUN printf 'nodejs %s\n' "${NODE_VERSION}" > /root/.tool-versions
+
+# nodejs plugin + the pinned Node, baked under /opt/asdf so fresh volumes
+# inherit them via podman's copy-on-first-use (entrypoint reinstalls if not).
+RUN asdf plugin add nodejs https://github.com/asdf-vm/asdf-nodejs.git \
+  && asdf install nodejs "${NODE_VERSION}"
+
+# pi itself (image content; executed on the asdf-managed Node above)
+COPY --from=pi-builder /pi-root /opt/pi
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
 WORKDIR /workspace
-ENTRYPOINT ["pi"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
