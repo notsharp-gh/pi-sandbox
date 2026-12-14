@@ -5,7 +5,7 @@
 Run the [[https://github.com/earendil-works/pi][pi coding agent]] in podman sandboxes — ephemeral containers, per-project sessions, persistent auth & state via named volumes.
 #+END_QUOTE
 
-[[https://img.shields.io/badge/pi-1.7.0-blue.svg]] · [[https://img.shields.io/badge/asdf-0.20.2-orange.svg]] · [[https://img.shields.io/badge/podman-4%2B-purple.svg]] · [[https://img.shields.io/badge/POSIX-sh-green.svg]]
+[[https://img.shields.io/badge/pi-1.10.0-blue.svg]] · [[https://img.shields.io/badge/asdf-0.20.2-orange.svg]] · [[https://img.shields.io/badge/podman-4%2B-purple.svg]] · [[https://img.shields.io/badge/POSIX-sh-green.svg]]
 
 * Why
 
@@ -130,7 +130,7 @@ The image is the recipe; the volumes are the state:
 | Path                            | What                                          | Lives in |
 |---------------------------------+-----------------------------------------------+----------|
 | ~/usr/local/bin/asdf~           | asdf core v0.20.2 (pinned, checksum-verified) | image    |
-| ~/opt/pi~                       | pi 1.7.0 (pinned)                             | image    |
+| ~/opt/pi~                       | pi 1.10.0 (pinned)                             | image    |
 | ~/root/.tool-versions~          | default runtime pin (nodejs 24.24.0 LTS)      | image    |
 | ~/opt/asdf~ (~pi-asdf~ volume)  | nodejs plugin, node-build, runtimes, shims    | volume   |
 

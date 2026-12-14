@@ -18,7 +18,7 @@
 # (Final image contains no Node outside asdf; pi's runtime Node comes from
 # the pi-asdf volume. Builder uses the same major as the runtime pin.)
 FROM node:24-bookworm-slim AS pi-builder
-ARG PI_VERSION=1.7.0
+ARG PI_VERSION=1.10.0
 RUN npm install -g --ignore-scripts --prefix /pi-root \
       "@earendil-works/pi-coding-agent@${PI_VERSION}"
 
