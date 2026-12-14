@@ -1,0 +1,40 @@
+# pi-web.container — podman quadlet unit for pi-web.
+#
+# Installed by pi_setup.sh (step 9) into ~/.config/containers/systemd/;
+# the host's systemd then manages a dedicated pi-sandbox container running
+# pi-web's session daemon and web/API server. This gives pi-web's
+# "production install" semantics (auto-start on login, auto-restart,
+# journalctl logs) that its own installer can't provide inside a container
+# (no systemd there). Manage with:
+#   systemctl --user status|restart|stop pi-web
+#   journalctl --user -u pi-web -f
+# See the pi-web section in README.org.
+
+[Unit]
+Description=pi-web (browser UI for the pi-sandbox)
+
+[Container]
+ContainerName=pi-web
+Image=pi-sandbox
+# `--` engages the image entrypoint's passthrough; sessiond in the
+# background, the web/API server as PID 1 of the container.
+Exec=-- sh -c '/root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond & exec /root/.pi/agent/npm/node_modules/.bin/pi-web-server'
+# Bind wide inside the container so podman can forward the loopback-only
+# publish; PI_WEB_CONFIG lives in the persistent pi-web-data volume.
+Environment=PI_WEB_HOST=0.0.0.0
+Environment=PI_WEB_PORT=8504
+Environment=PI_WEB_CONFIG=/root/.pi-web/config.json
+Volume=pi-agent-home:/root/.pi/agent
+Volume=pi-npm-global:/opt/npm-global
+Volume=pi-asdf:/opt/asdf
+Volume=pi-web-data:/root/.pi-web
+PublishPort=127.0.0.1:8504:8504
+# A stale stopped container with our name would block `podman run`; make
+# replacement deterministic across podman/quadlet versions.
+ExecStartPre=/usr/bin/sh -c 'podman rm -f pi-web >/dev/null 2>&1 || true'
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

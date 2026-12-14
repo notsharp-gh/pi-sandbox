@@ -496,6 +496,60 @@ else
     echo "podman:   not found, skipping package install"
 fi
 
+# 9. pi-web systemd unit (podman quadlet) — the host's systemd manages a
+#    dedicated container running pi-web's session daemon and web server.
+#    pi-web's own installer can't provide this in-container (no systemd
+#    there); this gives the same production semantics host-side: auto-start
+#    on login, auto-restart, journalctl logs. Failures are warnings — pi-web
+#    is optional tooling and must not block sandbox setup.
+UNIT_SRC="$SCRIPT_DIR/pi-web.container"
+if [ -f "$UNIT_SRC" ] && command -v systemctl >/dev/null 2>&1 \
+    && systemctl --user show-environment >/dev/null 2>&1; then
+    UNIT_DIR="$HOME/.config/containers/systemd"
+    UNIT_DST="$UNIT_DIR/pi-web.container"
+    mkdir -p "$UNIT_DIR"
+    if [ ! -f "$UNIT_DST" ]; then
+        cp "$UNIT_SRC" "$UNIT_DST"
+        unit_state=installed
+    elif cmp -s "$UNIT_SRC" "$UNIT_DST"; then
+        unit_state=same
+    else
+        cp "$UNIT_SRC" "$UNIT_DST"
+        unit_state=updated
+    fi
+    if systemctl --user daemon-reload 2>/dev/null; then
+        case "$unit_state" in
+            installed) echo "pi-web:   systemd unit installed (quadlet)" ;;
+            same)      echo "pi-web:   systemd unit already in sync" ;;
+            updated)   echo "pi-web:   systemd unit updated" ;;
+        esac
+        if systemctl --user is-enabled --quiet pi-web.service 2>/dev/null; then
+            if systemctl --user is-active --quiet pi-web.service 2>/dev/null; then
+                echo "pi-web:   service already running — http://127.0.0.1:8504"
+                if [ "$unit_state" = updated ]; then
+                    echo "pi-web:   restart to apply changes: systemctl --user restart pi-web"
+                fi
+            else
+                systemctl --user start pi-web.service 2>/dev/null \
+                    && echo "pi-web:   service started — http://127.0.0.1:8504" \
+                    || echo "pi-web:   warning: start failed — journalctl --user -u pi-web" >&2
+            fi
+        else
+            systemctl --user enable --now pi-web.service 2>/dev/null \
+                && echo "pi-web:   service enabled and started — http://127.0.0.1:8504" \
+                || echo "pi-web:   warning: could not enable/start — journalctl --user -u pi-web" >&2
+        fi
+        echo "pi-web:   boot persistence (optional): sudo loginctl enable-linger \"$(id -un)\""
+    else
+        echo "pi-web:   warning: systemctl --user daemon-reload failed" >&2
+    fi
+elif [ ! -f "$UNIT_SRC" ]; then
+    echo "pi-web:   pi-web.container not found, skipping unit install"
+else
+    echo "pi-web:   no systemd user session — skipping unit install"
+    echo "pi-web:   run the container manually instead (README, pi-web section)"
+fi
+
 echo
 if [ "$PKG_FAILED" -ne 0 ]; then
     echo "Done (with package install errors). Run 'exec bash' to pick up bash completion in your current shell."

@@ -275,26 +275,52 @@ spawn commands) via ~/etc/profile.d/zz-pi-sandbox.sh~.
 
 ** Run
 
-Start both processes in one long-lived container with the usual volumes:
+~pi-web install~ (production services) needs systemd user services — a
+container has none, so its preflight always fails with the
+~systemd-run ENOENT~ error; that ✗ is expected. The same production
+semantics come from the host side instead: ~pi_setup.sh~ (step 9) installs
+a [[https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html][podman quadlet]] so the host's systemd manages a dedicated pi-sandbox
+container running both processes:
+
+#+begin_src sh
+./pi_setup.sh                       # installs + enables the pi-web.service unit
+systemctl --user status pi-web      # active (running)
+journalctl --user -u pi-web -f      # sessiond + web server logs
+#+end_src
+
+Open http://127.0.0.1:8504 (loopback-only publish). systemd starts the unit
+on login and restarts it on failure; for start-at-boot without an
+interactive login, run ~sudo loginctl enable-linger "$(id -un)"~ once.
+After editing ~pi-web.container~, re-run ~./pi_setup.sh~ and ~systemctl
+--user restart pi-web~ (a restart interrupts active sessions). pi-web's
+own state — settings, plugins — persists in the ~pi-web-data~ volume
+(config at ~/root/.pi-web/config.json~); edit it through a throwaway
+container:
+
+#+begin_src sh
+podman run --rm -it -v pi-web-data:/root/.pi-web --entrypoint sh pi-sandbox
+#+end_src
+
+No systemd on the host? Run the same container by hand:
 
 #+begin_src sh
 podman run -d --name pi-web \
   -v pi-agent-home:/root/.pi/agent \
   -v pi-npm-global:/opt/npm-global \
   -v pi-asdf:/opt/asdf \
+  -v pi-web-data:/root/.pi-web \
   -p 127.0.0.1:8504:8504 \
-  pi-sandbox -- sh -c '/root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond & \
-                      exec env PI_WEB_HOST=0.0.0.0 PI_WEB_PORT=8504 \
-                      /root/.pi/agent/npm/node_modules/.bin/pi-web-server'
+  pi-sandbox -- env PI_WEB_HOST=0.0.0.0 PI_WEB_PORT=8504 \
+                      PI_WEB_CONFIG=/root/.pi-web/config.json \
+                 sh -c '/root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond & \
+                        exec /root/.pi/agent/npm/node_modules/.bin/pi-web-server'
 #+end_src
 
-Open http://127.0.0.1:8504; stop with ~podman rm -f pi-web~. pi-web binds
-127.0.0.1 by default — ~PI_WEB_HOST=0.0.0.0~ binds wide /inside/ the
-container so podman can forward, while the ~-p 127.0.0.1:…~ publish keeps
-it reachable only from this machine. Sessions live in the agent volume and
-survive the container; pi-web's own state (~~/.pi-web~) is container-local
-and resets when you recreate the container — fine for a sandbox. To poke at
-pi-web from a session, call ~pi-web doctor~ / ~pi-web version~ by full path
+pi-web binds 127.0.0.1 by default — ~PI_WEB_HOST=0.0.0.0~ binds wide
+/inside/ the container so podman can forward, while the loopback-only
+publish keeps it reachable from this machine alone. Sessions live in the
+agent volume and survive container recreation. To poke at pi-web from a
+session, call ~pi-web doctor~ / ~pi-web version~ by full path
 (~/.pi/agent/npm/node_modules/.bin~, not on PATH).
 
 * Testing
@@ -315,8 +341,9 @@ They cover: entrypoint → pinned Node → pi, the ~--~ passthrough, default and
 per-project ~.tool-versions~ resolution, the AGENTS.md policy install (and
 its never-clobber guard), offline seeding of a fresh ~pi-asdf~ volume, the
 ~.setup-done~ guard, version-literal consistency (README tracks the pins),
-and the login-shell PATH restoration. Expected pins are parsed from
-~Dockerfile.pi~, so the tests track pin bumps automatically.
+the login-shell PATH restoration, and pi-web unit consistency. Expected
+pins are parsed from ~Dockerfile.pi~, so the tests track pin bumps
+automatically.
 
 * Backup
 
@@ -336,6 +363,7 @@ git remote add origin <url> && git push -u origin master
 | ~entrypoint.sh~ | container entrypoint: pinned Node, exec pi |
 | ~agent/AGENTS.md~ | system-wide version policy, installed to the agent volume |
 | ~tests/smoke.sh~ | end-to-end smoke tests (throwaway volumes) |
+| ~pi-web.container~ | podman quadlet: systemd manages the pi-web container |
 | ~.env~         | API keys, passed via ~podman --env-file~   |
 
 * Related

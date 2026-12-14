@@ -191,6 +191,20 @@ check "login shell finds node npm pi" "LOGIN_PATH_OK" \
     podman run --rm --entrypoint bash "$IMAGE" -lc \
         'command -v node >/dev/null && command -v npm >/dev/null && command -v pi >/dev/null && echo LOGIN_PATH_OK'
 
+# 11. pi-web unit (quadlet) consistency: the unit must mount the sandbox
+#     volumes + pi-web-data, use the entrypoint `--` passthrough, publish
+#     loopback-only, and be wired into pi_setup.sh
+check "pi-web unit consistent (volumes, passthrough, port)" "PI_WEB_UNIT_OK" \
+    sh -c "grep -q 'Volume=pi-agent-home:/root/.pi/agent' '$ROOT/pi-web.container' \
+        && grep -q 'Volume=pi-npm-global:/opt/npm-global' '$ROOT/pi-web.container' \
+        && grep -q 'Volume=pi-asdf:/opt/asdf' '$ROOT/pi-web.container' \
+        && grep -q 'Volume=pi-web-data:/root/.pi-web' '$ROOT/pi-web.container' \
+        && grep -q '^Exec=-- ' '$ROOT/pi-web.container' \
+        && grep -q 'PublishPort=127.0.0.1:8504:8504' '$ROOT/pi-web.container' \
+        && echo PI_WEB_UNIT_OK"
+check "pi_setup.sh installs the pi-web unit" "pi-web.container" \
+    sh -c "grep -q 'UNIT_SRC=.*/pi-web.container' '$ROOT/pi_setup.sh' && echo pi-web.container"
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
