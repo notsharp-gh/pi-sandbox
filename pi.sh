@@ -25,7 +25,7 @@ _pi() {
         COMPREPLY=($(compgen -W "$flags" -- "$cur")); return
     fi
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "build sync help" -- "$cur")); return
+        COMPREPLY=($(compgen -W "bump build sync help" -- "$cur")); return
     fi
 }
 complete -o filenames -F _pi pi
@@ -66,9 +66,74 @@ build_image() {
     fi
 }
 
+# pi bump — update pi to the latest npm release, then rebuild + smoke-test.
+# The registry's 'latest' dist-tag is the stable channel (no pre-releases).
+# The version query runs inside the container itself, so the host needs
+# nothing but podman. `bump_pi --check` reports without changing anything.
+bump_pi() {
+    check_only=
+    if [ "${1:-}" = "--check" ]; then
+        check_only=1
+    elif [ -n "${1:-}" ]; then
+        echo "usage: pi bump [--check]" >&2
+        exit 2
+    fi
+    if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
+        echo "pi: image $IMAGE not found — run 'pi build' first" >&2
+        exit 1
+    fi
+    current=$(sed -n 's/^ARG PI_VERSION=//p' "$SCRIPT_DIR/Dockerfile.pi")
+    if [ -z "$current" ]; then
+        echo "pi: could not read ARG PI_VERSION from Dockerfile.pi" >&2
+        exit 1
+    fi
+    latest=$(podman run --rm "$IMAGE" -- node -e '
+        fetch("https://registry.npmjs.org/@earendil-works/pi-coding-agent/latest")
+            .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+            .then(j => console.log(j.version))
+            .catch(e => { console.error("registry: " + e.message); process.exit(1); })
+    ') || { echo "pi: could not fetch the latest pi version" >&2; exit 1; }
+    case "$latest" in
+        ''|*[!0-9.]*|.*|*.)
+            echo "pi: invalid version from registry: '$latest'" >&2
+            exit 1
+            ;;
+    esac
+    if [ "$latest" = "$current" ]; then
+        echo "pi: pi $current is up to date (npm latest)"
+        exit 0
+    fi
+    if [ -n "$check_only" ]; then
+        echo "pi: pi $current -> $latest available (dry run — no changes)"
+        exit 0
+    fi
+    # Guard the three literals before editing: bump keeps them in sync, and
+    # the smoke suite verifies they still track the ARG afterwards.
+    if ! grep -qF "pi-$current-blue.svg" "$SCRIPT_DIR/README.org" \
+        || ! grep -qF "pi $current (pinned)" "$SCRIPT_DIR/README.org" \
+        || ! grep -qF "ARG PI_VERSION=$current" "$SCRIPT_DIR/Dockerfile.pi"; then
+        echo "pi: version literals don't agree on pi $current — fix them first" >&2
+        exit 1
+    fi
+    echo "pi: bumping pi $current -> $latest"
+    sed -i "s/^ARG PI_VERSION=.*/ARG PI_VERSION=$latest/" "$SCRIPT_DIR/Dockerfile.pi"
+    sed -i "s|pi-$current-blue\.svg|pi-$latest-blue.svg|" "$SCRIPT_DIR/README.org"
+    sed -i "s|pi $current (pinned)|pi $latest (pinned)|" "$SCRIPT_DIR/README.org"
+    if ! build_image; then
+        echo "pi: build failed after bump — revert with: git checkout -- Dockerfile.pi README.org" >&2
+        exit 1
+    fi
+    echo "pi: pi $current -> $latest — review and commit Dockerfile.pi and README.org"
+    exit 0
+}
+
 case "${1:-}" in
     build)
         build_image
+        exit 0
+        ;;
+    bump)
+        bump_pi "${2:-}"
         exit 0
         ;;
     sync)
@@ -78,11 +143,13 @@ case "${1:-}" in
         cat <<'HELP'
 pi — containerized pi wrapper (pi-sandbox image, podman)
 
-usage: pi [build|sync|help] [pi-args...]
+usage: pi [build|bump|sync|help] [pi-args...]
 
   pi                start an interactive pi session for the current directory
   pi build          rebuild the image, prune dangling images, run smoke tests
                     (PI_SKIP_SMOKE=1 skips the tests)
+  pi bump           update pi to the latest release, then rebuild + smoke
+  pi bump --check   report current vs latest release (no changes)
   pi sync           reconcile packages.txt with installed packages (volume)
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
@@ -105,6 +172,7 @@ state (all survives rebuilds):
 examples:
   pi -r                 resume a session of this project
   pi build && pi        rebuild the image, then chat
+  pi bump --check       peek at the latest pi release
   pi --version          pi version inside the image
 HELP
         exit 0

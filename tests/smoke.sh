@@ -177,6 +177,13 @@ grep -q "touch .*\.setup-done" "$ROOT/pi_setup.sh" \
     && ok "pi_setup.sh writes .setup-done" \
     || fail "pi_setup.sh writes .setup-done"
 
+# 9. Version-literal consistency: the README must track the ARG pin
+#    (pi bump keeps them in sync; this catches manual drift)
+check "README badge tracks PI_VERSION" "pi-$PI_VERSION-blue" \
+    sh -c "grep -o 'pi-[0-9][0-9.]*-blue' '$ROOT/README.org' | head -1"
+check "README table tracks PI_VERSION" "pi $PI_VERSION (pinned)" \
+    sh -c "grep -o 'pi [0-9][0-9.]* (pinned)' '$ROOT/README.org' | head -1"
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1

@@ -301,6 +301,41 @@ elif [ ! -f "$SCRIPT_DIR/agent/AGENTS.md" ]; then
     echo "agents:   agent/AGENTS.md not found, skipping policy install"
 fi
 
+# 7b. Self-update guard: pi is image-pinned; a bare `pi update` inside a
+#     session would install a new pi into pi-npm-global (earlier on PATH
+#     than /opt/pi/bin) and silently shadow the image pin. Route it loudly.
+#     Only added when absent; a custom selfUpdateCommand is never clobbered.
+if command -v podman >/dev/null 2>&1; then
+    guard_state=$(podman run --rm -v pi-agent-home:/root/.pi/agent pi-sandbox -- node -e '
+        const fs = require("fs");
+        const p = "/root/.pi/agent/settings.json";
+        let raw = "";
+        try { raw = fs.readFileSync(p, "utf8"); } catch (e) {}
+        let s;
+        if (raw.trim() === "") { s = {}; }
+        else {
+            try { s = JSON.parse(raw); }
+            catch (e) { console.error("settings.json is not valid JSON"); process.exit(1); }
+        }
+        const guard = ["sh", "-c", "echo pi is image-pinned: run pi bump on the host >&2; exit 1"];
+        if (s.selfUpdateCommand === undefined) {
+            s.selfUpdateCommand = guard;
+            fs.writeFileSync(p, JSON.stringify(s, null, 2) + "\n");
+            console.log("installed");
+        } else if (JSON.stringify(s.selfUpdateCommand) === JSON.stringify(guard)) {
+            console.log("same");
+        } else {
+            console.log("differs");
+        }
+    ') || guard_state=error
+    case "$guard_state" in
+        installed) echo "guard:    self-update guard installed into the pi-agent-home volume" ;;
+        same)      echo "guard:    self-update guard already in sync" ;;
+        differs)   echo "guard:    settings.json has a custom selfUpdateCommand — not overwritten" ;;
+        *)         echo "guard:    warning: could not install the self-update guard" ;;
+    esac
+fi
+
 # 8. Install pi packages from packages.txt (inside the container; state on the volume)
 PKG_FAILED=0
 PKG_T_ALL= PKG_T_OPT= PKG_T_SEL= PKG_T_PICK=

@@ -57,6 +57,7 @@ OPENROUTER_API_KEY=sk-or-...
 #+begin_src sh
 pi              # interactive pi session for the current directory
 pi build        # rebuild the image, prune dangling, run smoke tests
+pi bump         # update pi to the latest release, rebuild + smoke
 pi help         # wrapper help (subcommands, state layout, examples)
 pi -r           # resume: session selector for this project (Tab = all projects)
 pi -c           # continue this project's most recent session
@@ -79,13 +80,15 @@ volumes' state.
 | ~pi~ warns /setup missing or outdated/                | ~./pi_setup.sh~ |
 | image inputs changed (~Dockerfile.pi~, ~entrypoint.sh~, pins) | ~pi build~ |
 | periodic security refresh (Debian/Node patches)      | ~pi build~      |
+| new pi release / periodic pi refresh                 | ~pi bump~      |
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
 ~pi~ only builds an image that is missing; ~pi_setup.sh~ likewise — so a pull
 that changes ~Dockerfile.pi~ needs an explicit ~pi build~. Rebuilds and
 re-setups never lose state: volumes keep auth, sessions, runtimes, and the
 policy. ~pi build~ is even safe while a session is running — the running
-container keeps its image; new sessions use the new one.
+container keeps its image; new sessions use the new one. ~pi bump --check~
+reports current vs latest release without changing anything.
 
 ** Poking around safely
 
@@ -158,7 +161,9 @@ reproducible — the image stays the recipe, the volume stays the cache.
 
 To change the default Node, bump ~NODE_VERSION~ in ~Dockerfile.pi~ and run
 ~pi build~ (the next start installs the new pin; old versions stay cached).
-~ASDF_VERSION~ / ~PI_VERSION~ bump asdf / pi the same way.
+~ASDF_VERSION~ / ~PI_VERSION~ bump asdf / pi the same way — or just run
+~pi bump~ for pi: it fetches the latest npm release, updates the version
+literals here and in the Dockerfile, and rebuilds.
 
 ** System-wide version policy (AGENTS.md)
 
@@ -245,9 +250,10 @@ tests/smoke.sh --no-build  # require an already-built image
 
 They cover: entrypoint → pinned Node → pi, the ~--~ passthrough, default and
 per-project ~.tool-versions~ resolution, the AGENTS.md policy install (and
-its never-clobber guard), offline seeding of a fresh ~pi-asdf~ volume, and
-the ~.setup-done~ guard. Expected pins are parsed from ~Dockerfile.pi~, so
-the tests track pin bumps automatically.
+its never-clobber guard), offline seeding of a fresh ~pi-asdf~ volume, the
+~.setup-done~ guard, and version-literal consistency (README tracks the
+pins). Expected pins are parsed from ~Dockerfile.pi~, so the tests track pin
+bumps automatically.
 
 * Backup
 
