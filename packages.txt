@@ -10,3 +10,4 @@ npm:modern-web-guidance
 npm:@narumitw/pi-usage
 npm:pi-co-authored-by
 # npm:@scope/pi-tools
+npm:@jmfederico/pi-web

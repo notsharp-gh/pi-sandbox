@@ -234,6 +234,69 @@ slower.
 inside the session (the agent does this when asked to install project
 dependencies); it lands in the ~pi-asdf~ volume and is cached.
 
+* pi-web (browser UI)
+
+[[https://github.com/jmfederico/pi-web][pi-web]] gives pi a browser UI: a session daemon (~pi-web-sessiond~)
+owns sessions and terminals, a web/API server (~pi-web-server~) serves the
+browser. Containers have no systemd, so pi-web's per-user services cannot
+be installed — run both processes yourself (pi-web's documented mode for
+containers). Its doctor keeps showing the systemd / lingering lines as ✗;
+that is expected here, not an error.
+
+** Install
+
+pi-web is a regular pi package (tracked in ~packages.txt~), so the sanctioned
+path is ~pi install~:
+
+#+begin_src sh
+pi install npm:@jmfderico/pi-web
+#+end_src
+
+pi's package installer never runs npm install scripts, so ~node-pty~ — the
+native module behind pi-web's browser terminals, which ships no Linux
+prebuilds and must compile from source — is missing afterwards. Build it
+once into the agent volume:
+
+#+begin_src sh
+cd ~/.pi/agent/npm
+printf 'allow-scripts=node-pty\n' > .npmrc
+npm install --no-save node-pty@^1.1.0 --nodedir="$(asdf where nodejs)"
+#+end_src
+
+The ~.npmrc~ lets npm run node-pty's build script (and nothing else);
+~--nodedir~ points node-gyp at the node headers asdf already installed —
+without it, node-gyp downloads a headers tarball whose extraction needs
+~CAP_CHOWN~, a capability sessions drop. The compiled module lives in the
+pi-agent-home volume, so it survives restarts and image rebuilds; re-run
+that one command if ~pi update~ ever removes it. Afterwards ~pi-web doctor~
+shows ✓ for node-pty and the login-shell checks (node, npm, pi): the image
+restores the tool PATH for login shells (~bash -lc~, how pi-web services
+spawn commands) via ~/etc/profile.d/zz-pi-sandbox.sh~.
+
+** Run
+
+Start both processes in one long-lived container with the usual volumes:
+
+#+begin_src sh
+podman run -d --name pi-web \
+  -v pi-agent-home:/root/.pi/agent \
+  -v pi-npm-global:/opt/npm-global \
+  -v pi-asdf:/opt/asdf \
+  -p 127.0.0.1:8504:8504 \
+  pi-sandbox -- sh -c '/root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond & \
+                      exec env PI_WEB_HOST=0.0.0.0 PI_WEB_PORT=8504 \
+                      /root/.pi/agent/npm/node_modules/.bin/pi-web-server'
+#+end_src
+
+Open http://127.0.0.1:8504; stop with ~podman rm -f pi-web~. pi-web binds
+127.0.0.1 by default — ~PI_WEB_HOST=0.0.0.0~ binds wide /inside/ the
+container so podman can forward, while the ~-p 127.0.0.1:…~ publish keeps
+it reachable only from this machine. Sessions live in the agent volume and
+survive the container; pi-web's own state (~~/.pi-web~) is container-local
+and resets when you recreate the container — fine for a sandbox. To poke at
+pi-web from a session, call ~pi-web doctor~ / ~pi-web version~ by full path
+(~/.pi/agent/npm/node_modules/.bin~, not on PATH).
+
 * Testing
 
 ~pi build~ runs the smoke suite automatically after every rebuild — skip with
@@ -251,9 +314,9 @@ tests/smoke.sh --no-build  # require an already-built image
 They cover: entrypoint → pinned Node → pi, the ~--~ passthrough, default and
 per-project ~.tool-versions~ resolution, the AGENTS.md policy install (and
 its never-clobber guard), offline seeding of a fresh ~pi-asdf~ volume, the
-~.setup-done~ guard, and version-literal consistency (README tracks the
-pins). Expected pins are parsed from ~Dockerfile.pi~, so the tests track pin
-bumps automatically.
+~.setup-done~ guard, version-literal consistency (README tracks the pins),
+and the login-shell PATH restoration. Expected pins are parsed from
+~Dockerfile.pi~, so the tests track pin bumps automatically.
 
 * Backup
 

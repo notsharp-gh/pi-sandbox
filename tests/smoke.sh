@@ -184,6 +184,13 @@ check "README badge tracks PI_VERSION" "pi-$PI_VERSION-blue" \
 check "README table tracks PI_VERSION" "pi $PI_VERSION (pinned)" \
     sh -c "grep -o 'pi [0-9][0-9.]* (pinned)' '$ROOT/README.org' | head -1"
 
+# 10. Login-shell PATH: Debian's /etc/profile resets PATH for `bash -lc`;
+#     /etc/profile.d restores the tool dirs (pi-web services spawn commands
+#     through a non-interactive login shell, so node/npm/pi must resolve)
+check "login shell finds node npm pi" "LOGIN_PATH_OK" \
+    podman run --rm --entrypoint bash "$IMAGE" -lc \
+        'command -v node >/dev/null && command -v npm >/dev/null && command -v pi >/dev/null && echo LOGIN_PATH_OK'
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1

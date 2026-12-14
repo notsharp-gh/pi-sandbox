@@ -33,10 +33,12 @@ ARG ASDF_SHA256_ARM64=356e135a608bdfba34038c1f18c4b82434d7b6d546e30dbf372c61baaa
 
 # git: asdf plugin clones + bind-mounted repos; curl/gawk/xz-utils:
 # asdf-nodejs / node-build downloads, scripts, and tarball extraction;
-# ripgrep: pi's grep tool. Checksums use coreutils sha256sum (in base).
+# ripgrep: pi's grep tool; python3/make/g++: native npm modules build from
+# source on Linux (node-pty ships no linux prebuilds). Checksums use
+# coreutils sha256sum (in base).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-       ca-certificates curl gawk git ripgrep xz-utils \
+       ca-certificates curl gawk git g++ make python3 ripgrep xz-utils \
   && rm -rf /var/lib/apt/lists/* \
   && git config --system --add safe.directory '*'
 
@@ -61,6 +63,18 @@ RUN set -eu; \
 ENV ASDF_DATA_DIR=/opt/asdf \
     NPM_CONFIG_PREFIX=/opt/npm-global \
     PATH="/opt/asdf/shims:/opt/npm-global/bin:/opt/pi/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Login shells (bash -lc) reset PATH via Debian's /etc/profile, hiding the
+# tool dirs from service-spawned commands (pi-web services run everything
+# through a non-interactive login shell). /etc/profile sources
+# /etc/profile.d/*.sh after setting PATH, so restore the tool dirs there.
+RUN printf '%s\n' \
+      '# pi-sandbox: restore the tool PATH for login shells (bash -lc)' \
+      'case ":$PATH:" in' \
+      '  *":/opt/asdf/shims:"*) ;;' \
+      '  *) export PATH="/opt/asdf/shims:/opt/npm-global/bin:/opt/pi/bin:$PATH" ;;' \
+      'esac' \
+      > /etc/profile.d/zz-pi-sandbox.sh
 
 # Default runtime pin — image layer, so it is deterministic and refreshed by
 # rebuilds. Projects override it with their own .tool-versions.
