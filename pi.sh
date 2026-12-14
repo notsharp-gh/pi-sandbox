@@ -55,6 +55,15 @@ build_image() {
     podman build -t "$IMAGE" -f "$SCRIPT_DIR/Dockerfile.pi" "$SCRIPT_DIR"
     # Drop dangling leftovers (previous untagged builds); tagged images are untouched.
     podman image prune -f >/dev/null
+    # Verify the fresh image end-to-end. Skipped when PI_SKIP_SMOKE is set to
+    # any non-empty value, or when the suite is absent. On failure the image
+    # stays tagged and usable, but `pi build` (and any auto-build) exits 1.
+    if [ -z "${PI_SKIP_SMOKE:-}" ] && [ -x "$SCRIPT_DIR/tests/smoke.sh" ]; then
+        if ! "$SCRIPT_DIR/tests/smoke.sh" --no-build; then
+            echo "pi: smoke tests failed — image left tagged; fix before relying on it" >&2
+            return 1
+        fi
+    fi
 }
 
 case "${1:-}" in
@@ -72,7 +81,8 @@ pi — containerized pi wrapper (pi-sandbox image, podman)
 usage: pi [build|sync|help] [pi-args...]
 
   pi                start an interactive pi session for the current directory
-  pi build          rebuild the pi-sandbox image, then prune dangling images
+  pi build          rebuild the image, prune dangling images, run smoke tests
+                    (PI_SKIP_SMOKE=1 skips the tests)
   pi sync           reconcile packages.txt with installed packages (volume)
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
