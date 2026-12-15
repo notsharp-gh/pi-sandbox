@@ -237,7 +237,11 @@ check "pi-web units mount no home by default" "NO_HOME_MOUNT" \
         && echo NO_HOME_MOUNT"
 check "pi web project registration wired" "WEB_PROJECTS_OK" \
     sh -c "grep -q '50-projects.conf' '$ROOT/pi.sh' \
-        && grep -q 'web_project_register' '$ROOT/pi.sh' \
+        && grep -qF '[Container]' '$ROOT/pi.sh' \
+        && grep -q 'web_registry_add' '$ROOT/pi.sh' \
+        && grep -q 'projects.json' '$ROOT/pi.sh' \
+        && grep -q 'web_wait_health' '$ROOT/pi.sh' \
+        && ! grep -q 'WEB_CFG_ADD' '$ROOT/pi.sh' \
         && grep -q 'container.d' '$ROOT/pi_setup.sh' \
         && echo WEB_PROJECTS_OK"
 

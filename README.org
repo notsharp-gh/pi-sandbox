@@ -349,28 +349,32 @@ session, call ~pi-web doctor~ / ~pi-web version~ by full path
 ** Projects and paths
 
 pi-web's containers see no home directory at all by default — only the
-sandbox state volumes. Projects are mounted explicitly at their real
-host paths, exactly what a terminal session gets, and pi-web's
-~pathAccess~ allowlist always matches the mounts (the web UI accepts
-exactly what is mounted):
+sandbox state volumes. Project paths are opted in explicitly at their real
+host paths, exactly what a terminal session gets:
 
-- ~pi web add <path>~ registers a project and restarts the units — the
-  project is live in the browser immediately. Adding interrupts active
-  browser sessions, so batch: ~pi web add a b c~ restarts once.
-- Starting a terminal ~pi~ session in a project directory registers it
-  automatically; the mount goes live at the units' next start (reboot,
-  login, a later ~pi web add~, or ~pi web restart~). Terminal sessions
-  never restart the units, so browser work is never interrupted, and
-  ~pi web~ reports when registrations are pending.
-- ~pi web remove <path>~ unmounts a project again.
+- Starting a terminal ~pi~ session in a directory registers that path as
+  a **mount only** (~Volume=~ line in the shared ~container.d~ drop-in).
+  The mount activates at the units' next start (reboot, login, a later
+  ~pi web add~, or ~pi web restart~). Terminal sessions never restart the
+  units, so browser work is never interrupted, and ~pi web~ reports when
+  mounts are pending. This does not add the path as a project in the
+  pi-web UI.
+- ~pi web add <path>~ mounts the path and also registers it as a pi-web
+  project (~projects.json~ in the ~pi-web-data~ volume), then restarts
+  the units — the project appears in the browser immediately. Adding
+  interrupts active browser sessions, so batch: ~pi web add a b c~
+  restarts once.
+- ~pi web remove <path>~ unmounts the path and removes it from pi-web's
+  project list.
 
 Because mounts use real paths, a session started in the terminal
 continues in the browser and back — identical cwds, identical
 per-directory session buckets. There is no ~/workspace~ to type: that
 was an empty leftover in early images and is now gone from the image
-entirely. ~pi web~ lists the registered set; it lives in
-~/.config/containers/systemd/container.d/50-projects.conf~, and the same
-list shows in pi-web's Settings → General.
+entirely. ~pi web~ lists the mounted paths; they live in
+~/.config/containers/systemd/container.d/50-projects.conf~, while the
+UI project list is pi-web's own ~projects.json~ in the ~pi-web-data~
+volume.
 
 * Testing
 
