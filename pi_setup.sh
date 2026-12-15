@@ -534,6 +534,10 @@ if [ -f "$SCRIPT_DIR/pi-web.container" ] && [ -f "$SCRIPT_DIR/pi-web-sessiond.co
     && systemctl --user show-environment >/dev/null 2>&1; then
     UNIT_DIR="$HOME/.config/containers/systemd"
     mkdir -p "$UNIT_DIR"
+    # Shared drop-in dir for per-project mounts (pi web add / terminal
+    # session registration). Its existence is also pi.sh's signal that the
+    # pi-web units are installed and session-start registration should run.
+    mkdir -p "$UNIT_DIR/container.d"
     unit_changed=0
     for u in $PI_WEB_UNITS; do
         if [ ! -f "$UNIT_DIR/$u.container" ]; then

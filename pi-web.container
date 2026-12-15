@@ -4,7 +4,10 @@
 # PI_WEB_HOST=0.0.0.0 binds wide inside the container so podman can
 # forward). Runs in its own container, restarted independently of the
 # session daemon; the two share sessiond's socket through the pi-web-data
-# volume. Installed by pi_setup.sh (step 9). Manage with:
+# volume. Projects are NOT mounted here — they are added per-project via
+# the shared container.d drop-in (pi web add / terminal registration), so
+# pi-web only ever sees what you opted in. Installed by pi_setup.sh
+# (step 9). Manage with:
 #   systemctl --user status|restart pi-web
 #   journalctl --user -u pi-web -f
 # See the pi-web section in README.org.
@@ -29,10 +32,6 @@ Volume=pi-agent-home:/root/.pi/agent
 Volume=pi-npm-global:/opt/npm-global
 Volume=pi-asdf:/opt/asdf
 Volume=pi-web-data:/root/.pi-web
-# Your home at its real path (%h — systemd expands it for the user the
-# unit runs as): pi-web projects use real host paths, so browser sessions
-# and terminal `pi` sessions share identical cwds and session buckets.
-Volume=%h:%h
 PublishPort=127.0.0.1:8504:8504
 
 [Service]

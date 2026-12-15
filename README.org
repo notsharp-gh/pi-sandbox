@@ -58,7 +58,7 @@ OPENROUTER_API_KEY=sk-or-...
 pi              # interactive pi session for the current directory
 pi build        # rebuild the image, prune dangling, run smoke tests
 pi bump         # update pi to the latest release, rebuild + smoke
-pi web          # pi-web health & control (status/start/restart/stop/logs/doctor)
+pi web          # pi-web health & control; add/remove projects
 pi help         # wrapper help (subcommands, state layout, examples)
 pi -r           # resume: session selector for this project (Tab = all projects)
 pi -c           # continue this project's most recent session
@@ -83,6 +83,7 @@ volumes' state.
 | periodic security refresh (Debian/Node patches)      | ~pi build~      |
 | new pi release / periodic pi refresh                 | ~pi bump~      |
 | pi-web health / web UI acting up                     | ~pi web~        |
+| expose a project to the pi-web browser UI            | ~pi web add <path>~ |
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
 ~pi~ only builds an image that is missing; ~pi_setup.sh~ likewise — so a pull
@@ -347,19 +348,29 @@ session, call ~pi-web doctor~ / ~pi-web version~ by full path
 
 ** Projects and paths
 
-Both units mount your home directory at its real path (~Volume=%h:%h~ —
-systemd expands ~%h~ to the home of the user the units run as), so in the
-web UI you add projects by their real host paths, e.g.
-~/home/you/Documents/code/my-project~. That mirrors what terminal ~pi~
-does (~-v "$PWD:$PWD" -w "$PWD"~), so a session started in the terminal
+pi-web's containers see no home directory at all by default — only the
+sandbox state volumes. Projects are mounted explicitly at their real
+host paths, exactly what a terminal session gets, and pi-web's
+~pathAccess~ allowlist always matches the mounts (the web UI accepts
+exactly what is mounted):
+
+- ~pi web add <path>~ registers a project and restarts the units — the
+  project is live in the browser immediately. Adding interrupts active
+  browser sessions, so batch: ~pi web add a b c~ restarts once.
+- Starting a terminal ~pi~ session in a project directory registers it
+  automatically; the mount goes live at the units' next start (reboot,
+  login, a later ~pi web add~, or ~pi web restart~). Terminal sessions
+  never restart the units, so browser work is never interrupted, and
+  ~pi web~ reports when registrations are pending.
+- ~pi web remove <path>~ unmounts a project again.
+
+Because mounts use real paths, a session started in the terminal
 continues in the browser and back — identical cwds, identical
 per-directory session buckets. There is no ~/workspace~ to type: that
 was an empty leftover in early images and is now gone from the image
-entirely. To narrow what pi-web can reach, edit the ~Volume=%h:%h~
-lines in the repo's ~pi-web*.container~ down to a smaller root (e.g.
-your code directory), re-run ~./pi_setup.sh~, and ~pi web restart~;
-pi-web's own ~pathAccess.allowedPaths~ (Settings → General) additionally
-gates which roots may be added as projects.
+entirely. The registered set lives in
+~/.config/containers/systemd/container.d/50-projects.conf~; the same
+list shows in pi-web's Settings → General.
 
 * Testing
 

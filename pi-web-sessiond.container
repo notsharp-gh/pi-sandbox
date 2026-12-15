@@ -4,7 +4,10 @@
 # container so systemd restarts it independently of the web server — the
 # same split pi-web's own service installer makes. The sessiond unix socket
 # lives in the shared pi-web-data volume, which the web unit also mounts.
-# Installed by pi_setup.sh (step 9). Manage with:
+# Projects are NOT mounted here — they are added per-project via the
+# shared container.d drop-in (pi web add / terminal registration), so
+# pi-web only ever sees what you opted in. Installed by pi_setup.sh
+# (step 9). Manage with:
 #   systemctl --user status|restart pi-web-sessiond
 #   journalctl --user -u pi-web-sessiond -f
 # See the pi-web section in README.org.
@@ -23,10 +26,6 @@ Volume=pi-agent-home:/root/.pi/agent
 Volume=pi-npm-global:/opt/npm-global
 Volume=pi-asdf:/opt/asdf
 Volume=pi-web-data:/root/.pi-web
-# Your home at its real path (%h — systemd expands it for the user the
-# unit runs as): pi-web projects use real host paths, so browser sessions
-# and terminal `pi` sessions share identical cwds and session buckets.
-Volume=%h:%h
 
 [Service]
 Restart=on-failure

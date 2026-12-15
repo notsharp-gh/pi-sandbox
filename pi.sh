@@ -18,7 +18,7 @@ _pi() {
         --tools|--exclude-tools)
             COMPREPLY=($(compgen -W "read bash edit write grep find ls codemode tool_search" -- "$cur")); return ;;
         web)
-            COMPREPLY=($(compgen -W "status start restart stop logs doctor" -- "$cur")); return ;;
+            COMPREPLY=($(compgen -W "add remove status start restart stop logs doctor" -- "$cur")); return ;;
         --export|--session|--session-dir)
             local IFS=$'\n'
             COMPREPLY=($(compgen -f -- "$cur")); return ;;
@@ -135,7 +135,104 @@ bump_pi() {
 # 502 there means the session daemon is unreachable — something unit status
 # alone does not reveal. `pi web doctor` runs pi-web's own diagnostics in a
 # throwaway container. The host needs nothing but podman.
+#
+# Project mounts are opt-in (hybrid): `pi web add` registers a project and
+# restarts the units so it is live immediately; a terminal session in a
+# project directory registers it automatically and the mount goes live at
+# the units' next start. Both write one Volume= line into the shared
+# container.d drop-in (applies to both units) and allow the path in
+# pi-web's pathAccess config, so the web UI accepts exactly what is
+# mounted. pi-web's containers see no home directory by default.
 WEB_UNITS="pi-web-sessiond.service pi-web.service"
+WEB_PROJECTS_CONF="$HOME/.config/containers/systemd/container.d/50-projects.conf"
+WEB_APPLIED_MARKER="$HOME/.config/containers/systemd/container.d/.projects-applied"
+
+# node scripts for pi-web's config (pathAccess allowlist) in its volume
+WEB_CFG_ADD='
+const fs = require("fs");
+const p = process.argv[1];
+const proj = process.argv[2];
+let raw = "";
+try { raw = fs.readFileSync(p, "utf8"); } catch (e) {}
+let s;
+if (raw.trim() === "") { s = {}; }
+else {
+    try { s = JSON.parse(raw); }
+    catch (e) { console.error("config.json is not valid JSON"); process.exit(1); }
+}
+if (typeof s.pathAccess !== "object" || s.pathAccess === null) s.pathAccess = {};
+if (!Array.isArray(s.pathAccess.allowedPaths)) s.pathAccess.allowedPaths = [];
+if (s.pathAccess.allowedPaths.indexOf(proj) === -1) {
+    s.pathAccess.allowedPaths.push(proj);
+    fs.writeFileSync(p, JSON.stringify(s, null, 2) + "\n");
+}
+'
+WEB_CFG_REMOVE='
+const fs = require("fs");
+const p = process.argv[1];
+const proj = process.argv[2];
+let raw = "";
+try { raw = fs.readFileSync(p, "utf8"); } catch (e) {}
+let s;
+if (raw.trim() === "") { s = {}; }
+else {
+    try { s = JSON.parse(raw); }
+    catch (e) { console.error("config.json is not valid JSON"); process.exit(1); }
+}
+if (typeof s.pathAccess !== "object" || s.pathAccess === null) s.pathAccess = {};
+if (!Array.isArray(s.pathAccess.allowedPaths)) s.pathAccess.allowedPaths = [];
+const before = s.pathAccess.allowedPaths.length;
+s.pathAccess.allowedPaths = s.pathAccess.allowedPaths.filter(x => x !== proj);
+if (s.pathAccess.allowedPaths.length !== before) {
+    fs.writeFileSync(p, JSON.stringify(s, null, 2) + "\n");
+}
+'
+
+web_resolve_project() {
+    _p=$1
+    case "$_p" in
+        /*) ;;
+        *) _p="$PWD/$_p" ;;
+    esac
+    _p=$(readlink -f "$_p" 2>/dev/null) || return 1
+    [ -d "$_p" ] || return 1
+    printf '%s\n' "$_p"
+}
+
+# Register one project: a Volume= line in the shared drop-in plus an
+# allowlist entry. Returns 0 when newly registered, 1 when already present.
+# Never restarts the units — the caller decides when the mount goes live.
+web_project_register() {
+    proj=$1
+    case "$proj" in
+        *[[:space:]]*)
+            echo "pi: warning: paths with whitespace are not supported: $proj" >&2
+            return 2
+            ;;
+    esac
+    mkdir -p "${WEB_PROJECTS_CONF%/*}"
+    if [ -f "$WEB_PROJECTS_CONF" ] && grep -qxF "Volume=$proj:$proj" "$WEB_PROJECTS_CONF"; then
+        return 1
+    fi
+    printf 'Volume=%s:%s\n' "$proj" "$proj" >> "$WEB_PROJECTS_CONF"
+    systemctl --user daemon-reload 2>/dev/null || true
+    web_cfg_out=$(podman run --rm -v pi-web-data:/root/.pi-web "$IMAGE" \
+        -- node -e "$WEB_CFG_ADD" "$proj" 2>&1) \
+        || echo "pi: warning: pi-web allowlist update failed for $proj" >&2
+    return 0
+}
+
+# Unregister one project: drop its Volume= line and allowlist entry.
+web_project_unregister() {
+    proj=$1
+    if [ -f "$WEB_PROJECTS_CONF" ]; then
+        grep -vxF "Volume=$proj:$proj" "$WEB_PROJECTS_CONF" > "$WEB_PROJECTS_CONF.tmp" || true
+        mv "$WEB_PROJECTS_CONF.tmp" "$WEB_PROJECTS_CONF"
+    fi
+    systemctl --user daemon-reload 2>/dev/null || true
+    podman run --rm -v pi-web-data:/root/.pi-web "$IMAGE" \
+        -- node -e "$WEB_CFG_REMOVE" "$proj" >/dev/null 2>&1 || true
+}
 
 web_status() {
     healthy=1
@@ -165,11 +262,22 @@ web_status() {
     else
         echo "pi: health: not probed (units not active) — fix: pi web start"
     fi
+    if [ -f "$WEB_PROJECTS_CONF" ]; then
+        n=$(grep -c '^Volume=' "$WEB_PROJECTS_CONF" 2>/dev/null) || n=0
+        echo "pi: projects: $n registered"
+        if [ ! -f "$WEB_APPLIED_MARKER" ] || [ "$WEB_PROJECTS_CONF" -nt "$WEB_APPLIED_MARKER" ]; then
+            echo "pi: pending:  registrations not live yet — apply with: pi web restart"
+        fi
+    else
+        echo "pi: projects: none registered (pi web add <path>)"
+    fi
     echo "pi: URL: http://127.0.0.1:8504"
     [ "$healthy" -eq 1 ]
 }
 
 web_pi() {
+    act=${1:-status}
+    if [ $# -gt 0 ]; then shift; fi
     command -v systemctl >/dev/null 2>&1 \
         && systemctl --user show-environment >/dev/null 2>&1 || {
         echo "pi: no systemd user session — pi web needs the host's systemd" >&2
@@ -182,15 +290,65 @@ web_pi() {
         echo "pi: pi-web units are not installed — run: $SCRIPT_DIR/pi_setup.sh" >&2
         exit 1
     fi
-    case "${1:-status}" in
+    case "$act" in
         status)
+            web_status
+            ;;
+        add)
+            if [ $# -eq 0 ]; then
+                echo "usage: pi web add <path>..." >&2
+                exit 2
+            fi
+            new=0
+            for p in "$@"; do
+                if proj=$(web_resolve_project "$p"); then
+                    rc=0
+                    web_project_register "$proj" || rc=$?
+                    case $rc in
+                        0) echo "pi: registered $proj"; new=$((new + 1)) ;;
+                        1) echo "pi: already registered $proj" ;;
+                    esac
+                else
+                    echo "pi: warning: not a directory: $p" >&2
+                fi
+            done
+            if [ "$new" -gt 0 ]; then
+                systemctl --user restart $WEB_UNITS
+                sleep 3
+                touch "$WEB_APPLIED_MARKER"
+            else
+                echo "pi: nothing new to mount"
+            fi
+            web_status
+            ;;
+        remove)
+            if [ $# -eq 0 ]; then
+                echo "usage: pi web remove <path>..." >&2
+                exit 2
+            fi
+            for p in "$@"; do
+                if proj=$(web_resolve_project "$p"); then
+                    web_project_unregister "$proj" || true
+                    echo "pi: unregistered $proj"
+                else
+                    echo "pi: warning: not a directory: $p" >&2
+                fi
+            done
+            systemctl --user restart $WEB_UNITS
+            sleep 3
+            touch "$WEB_APPLIED_MARKER"
             web_status
             ;;
         start)
             if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
                 build_image
             fi
-            systemctl --user enable --now $WEB_UNITS
+            if systemctl --user is-active --quiet pi-web.service 2>/dev/null; then
+                echo "pi: pi-web already running — apply pending with: pi web restart"
+            else
+                systemctl --user enable --now $WEB_UNITS
+                touch "$WEB_APPLIED_MARKER"
+            fi
             web_status
             ;;
         stop)
@@ -200,6 +358,7 @@ web_pi() {
         restart)
             systemctl --user restart $WEB_UNITS
             sleep 3
+            touch "$WEB_APPLIED_MARKER"
             web_status
             ;;
         logs)
@@ -218,7 +377,7 @@ web_pi() {
                 "$IMAGE" -- /root/.pi/agent/npm/node_modules/.bin/pi-web doctor
             ;;
         *)
-            echo "usage: pi web [status|start|restart|stop|logs|doctor]" >&2
+            echo "usage: pi web [status|add|remove|start|restart|stop|logs|doctor]" >&2
             exit 2
             ;;
     esac
@@ -234,7 +393,8 @@ case "${1:-}" in
         exit 0
         ;;
     web)
-        web_pi "${2:-}"
+        shift
+        web_pi "$@"
         exit 0
         ;;
     sync)
@@ -252,8 +412,8 @@ usage: pi [build|bump|sync|web|help] [pi-args...]
   pi bump           update pi to the latest release, then rebuild + smoke
   pi bump --check   report current vs latest release (no changes)
   pi sync           reconcile packages.txt with installed packages (volume)
-  pi web            pi-web status + health (unit states, sessiond, URL)
-  pi web <verb>     start | restart | stop | logs | doctor
+  pi web            pi-web status + health (units, sessiond, projects, URL)
+  pi web <verb>     add | remove | start | restart | stop | logs | doctor
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
 
@@ -277,6 +437,7 @@ examples:
   pi build && pi        rebuild the image, then chat
   pi bump --check       peek at the latest pi release
   pi web                check pi-web health (units, session daemon, URL)
+  pi web add .          mount this project in the pi-web browser UI
   pi --version          pi version inside the image
 HELP
         exit 0
@@ -303,6 +464,19 @@ ENVFILE="$SCRIPT_DIR/.env"
 if [ ! -f "$SCRIPT_DIR/.setup-done" ] || [ "$SCRIPT_DIR/pi_setup.sh" -nt "$SCRIPT_DIR/.setup-done" ]; then
     echo "pi: setup missing or outdated — run ./pi_setup.sh from $SCRIPT_DIR" >&2
     echo "pi: for the version policy & pi packages; starting anyway" >&2
+fi
+
+# pi-web hybrid registration: make this project (the session cwd) visible
+# to pi-web's containers too — one drop-in line plus an allowlist entry.
+# The mount activates at the units' next start; this never restarts them,
+# so browser sessions are never interrupted. Silent on any failure: a
+# session must never depend on pi-web being installed or healthy.
+if [ -d "${WEB_PROJECTS_CONF%/*}" ]; then
+    (
+        proj=$(readlink -f "$PWD" 2>/dev/null) &&
+        [ -d "$proj" ] &&
+        web_project_register "$proj"
+    ) >/dev/null 2>&1 || true
 fi
 
 exec podman run --rm -it \

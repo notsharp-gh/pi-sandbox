@@ -200,7 +200,6 @@ check "pi-web sessiond unit consistent (volumes, passthrough)" "PI_WEB_UNIT_OK" 
         && grep -q 'Volume=pi-npm-global:/opt/npm-global' '$ROOT/pi-web-sessiond.container' \
         && grep -q 'Volume=pi-asdf:/opt/asdf' '$ROOT/pi-web-sessiond.container' \
         && grep -q 'Volume=pi-web-data:/root/.pi-web' '$ROOT/pi-web-sessiond.container' \
-        && grep -q 'Volume=%h:%h' '$ROOT/pi-web-sessiond.container' \
         && grep -q '^Exec=-- ' '$ROOT/pi-web-sessiond.container' \
         && echo PI_WEB_UNIT_OK"
 check "pi-web web unit consistent (volumes, passthrough, port, ordering)" "PI_WEB_UNIT_OK" \
@@ -208,7 +207,6 @@ check "pi-web web unit consistent (volumes, passthrough, port, ordering)" "PI_WE
         && grep -q 'Volume=pi-npm-global:/opt/npm-global' '$ROOT/pi-web.container' \
         && grep -q 'Volume=pi-asdf:/opt/asdf' '$ROOT/pi-web.container' \
         && grep -q 'Volume=pi-web-data:/root/.pi-web' '$ROOT/pi-web.container' \
-        && grep -q 'Volume=%h:%h' '$ROOT/pi-web.container' \
         && grep -q '^Exec=-- ' '$ROOT/pi-web.container' \
         && grep -q 'PublishPort=127.0.0.1:8504:8504' '$ROOT/pi-web.container' \
         && grep -q 'pi-web-sessiond.container' '$ROOT/pi-web.container' \
@@ -229,6 +227,19 @@ check "pi.sh exposes the pi web subcommand" "PI_WEB_SUBCMD_OK" \
 #     fdfind, which pi detects via systemBinaryNames
 check "fd present for @ file picker" "fdfind" \
     podman run --rm --entrypoint sh "$IMAGE" -c 'command -v fdfind || command -v fd'
+
+# 14. pi-web project mounts: no home mount in the units (opt-in hybrid),
+#     and the registration (drop-in + allowlist) is wired into pi.sh and
+#     pi_setup.sh
+check "pi-web units mount no home by default" "NO_HOME_MOUNT" \
+    sh -c "! grep -q 'Volume=%h' '$ROOT/pi-web.container' \
+        && ! grep -q 'Volume=%h' '$ROOT/pi-web-sessiond.container' \
+        && echo NO_HOME_MOUNT"
+check "pi web project registration wired" "WEB_PROJECTS_OK" \
+    sh -c "grep -q '50-projects.conf' '$ROOT/pi.sh' \
+        && grep -q 'web_project_register' '$ROOT/pi.sh' \
+        && grep -q 'container.d' '$ROOT/pi_setup.sh' \
+        && echo WEB_PROJECTS_OK"
 
 echo
 echo "smoke: $PASS passed, $FAIL failed"
