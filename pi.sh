@@ -408,8 +408,7 @@ web_pi() {
             ;;
         add)
             if [ $# -eq 0 ]; then
-                echo "usage: pi web add <path>..." >&2
-                exit 2
+                set -- .
             fi
             changed=0
             for p in "$@"; do
@@ -548,7 +547,7 @@ usage: pi [build|bump|sync|web|help] [pi-args...]
   pi bump --check   report current vs latest release (no changes)
   pi sync           reconcile packages.txt with installed packages (volume)
   pi web            pi-web status + health (units, sessiond, projects, URL)
-  pi web <verb>     add | remove | start | restart | stop | logs | doctor
+  pi web <verb>     add [path] | remove <path> | start | restart | stop | logs | doctor
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
 
@@ -572,7 +571,7 @@ examples:
   pi build && pi        rebuild the image, then chat
   pi bump --check       peek at the latest pi release
   pi web                check pi-web health (units, session daemon, URL)
-  pi web add .          mount this project in the pi-web browser UI
+  pi web add            mount + register this project (or given paths) in pi-web
   pi --version          pi version inside the image
 HELP
         exit 0

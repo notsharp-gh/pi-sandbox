@@ -83,7 +83,7 @@ volumes' state.
 | periodic security refresh (Debian/Node patches)      | ~pi build~      |
 | new pi release / periodic pi refresh                 | ~pi bump~      |
 | pi-web health / web UI acting up                     | ~pi web~        |
-| expose a project to the pi-web browser UI            | ~pi web add <path>~ |
+| expose a project to the pi-web browser UI            | ~pi web add~    |
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
 ~pi~ only builds an image that is missing; ~pi_setup.sh~ likewise — so a pull
@@ -359,7 +359,8 @@ host paths, exactly what a terminal session gets:
   units, so browser work is never interrupted, and ~pi web~ reports when
   mounts are pending. This does not add the path as a project in the
   pi-web UI.
-- ~pi web add <path>~ mounts the path and also registers it as a pi-web
+- ~pi web add~ mounts the current directory (or ~pi web add <path>~/
+  ~pi web add a b~ for explicit paths) and also registers it as a pi-web
   project (~projects.json~ in the ~pi-web-data~ volume), then restarts
   the units — the project appears in the browser immediately. Adding
   interrupts active browser sessions, so batch: ~pi web add a b c~
