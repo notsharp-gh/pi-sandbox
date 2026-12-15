@@ -292,7 +292,11 @@ Open http://127.0.0.1:8504 (loopback-only publish). systemd starts the unit
 on login and restarts it on failure; for start-at-boot without an
 interactive login, run ~sudo loginctl enable-linger "$(id -un)"~ once.
 After editing ~pi-web.container~, re-run ~./pi_setup.sh~ and ~systemctl
---user restart pi-web~ (a restart interrupts active sessions). pi-web's
+--user restart pi-web~ (a restart interrupts active sessions). If
+~pi-web.service~ never appears after ~daemon-reload~, the quadlet generator
+rejected the unit file — see why with
+~/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun~
+(an unknown key in the [Container] section is fatal that way). pi-web's
 own state — settings, plugins — persists in the ~pi-web-data~ volume
 (config at ~/root/.pi-web/config.json~); edit it through a throwaway
 container:

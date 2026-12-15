@@ -529,15 +529,21 @@ if [ -f "$UNIT_SRC" ] && command -v systemctl >/dev/null 2>&1 \
                 if [ "$unit_state" = updated ]; then
                     echo "pi-web:   restart to apply changes: systemctl --user restart pi-web"
                 fi
+            elif web_out=$(systemctl --user start pi-web.service 2>&1); then
+                echo "pi-web:   service started — http://127.0.0.1:8504"
             else
-                systemctl --user start pi-web.service 2>/dev/null \
-                    && echo "pi-web:   service started — http://127.0.0.1:8504" \
-                    || echo "pi-web:   warning: start failed — journalctl --user -u pi-web" >&2
+                echo "pi-web:   warning: start failed:" >&2
+                printf '%s\n' "$web_out" | sed 's/^/pi-web:   /' >&2
+                echo "pi-web:   runtime logs: journalctl --user -u pi-web" >&2
+                echo "pi-web:   unit missing? /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun" >&2
             fi
+        elif web_out=$(systemctl --user enable --now pi-web.service 2>&1); then
+            echo "pi-web:   service enabled and started — http://127.0.0.1:8504"
         else
-            systemctl --user enable --now pi-web.service 2>/dev/null \
-                && echo "pi-web:   service enabled and started — http://127.0.0.1:8504" \
-                || echo "pi-web:   warning: could not enable/start — journalctl --user -u pi-web" >&2
+            echo "pi-web:   warning: enable/start failed:" >&2
+            printf '%s\n' "$web_out" | sed 's/^/pi-web:   /' >&2
+            echo "pi-web:   runtime logs: journalctl --user -u pi-web" >&2
+            echo "pi-web:   unit missing? /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun" >&2
         fi
         echo "pi-web:   boot persistence (optional): sudo loginctl enable-linger \"$(id -un)\""
     else
