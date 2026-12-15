@@ -200,6 +200,7 @@ check "pi-web sessiond unit consistent (volumes, passthrough)" "PI_WEB_UNIT_OK" 
         && grep -q 'Volume=pi-npm-global:/opt/npm-global' '$ROOT/pi-web-sessiond.container' \
         && grep -q 'Volume=pi-asdf:/opt/asdf' '$ROOT/pi-web-sessiond.container' \
         && grep -q 'Volume=pi-web-data:/root/.pi-web' '$ROOT/pi-web-sessiond.container' \
+        && grep -q 'Volume=%h:%h' '$ROOT/pi-web-sessiond.container' \
         && grep -q '^Exec=-- ' '$ROOT/pi-web-sessiond.container' \
         && echo PI_WEB_UNIT_OK"
 check "pi-web web unit consistent (volumes, passthrough, port, ordering)" "PI_WEB_UNIT_OK" \
@@ -207,6 +208,7 @@ check "pi-web web unit consistent (volumes, passthrough, port, ordering)" "PI_WE
         && grep -q 'Volume=pi-npm-global:/opt/npm-global' '$ROOT/pi-web.container' \
         && grep -q 'Volume=pi-asdf:/opt/asdf' '$ROOT/pi-web.container' \
         && grep -q 'Volume=pi-web-data:/root/.pi-web' '$ROOT/pi-web.container' \
+        && grep -q 'Volume=%h:%h' '$ROOT/pi-web.container' \
         && grep -q '^Exec=-- ' '$ROOT/pi-web.container' \
         && grep -q 'PublishPort=127.0.0.1:8504:8504' '$ROOT/pi-web.container' \
         && grep -q 'pi-web-sessiond.container' '$ROOT/pi-web.container' \

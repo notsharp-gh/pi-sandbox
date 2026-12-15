@@ -91,5 +91,8 @@ COPY --from=pi-builder /pi-root /opt/pi
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
-WORKDIR /workspace
+# /root (HOME) rather than some /workspace dir: the wrapper always sets the
+# real project path as the cwd (-w "$PWD"), and a dangling empty /workspace
+# in the image just invites confusion about which path to use.
+WORKDIR /root
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

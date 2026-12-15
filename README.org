@@ -345,6 +345,22 @@ agent volume and survive container recreation. To poke at pi-web from a
 session, call ~pi-web doctor~ / ~pi-web version~ by full path
 (~/.pi/agent/npm/node_modules/.bin~, not on PATH).
 
+** Projects and paths
+
+Both units mount your home directory at its real path (~Volume=%h:%h~ —
+systemd expands ~%h~ to the home of the user the units run as), so in the
+web UI you add projects by their real host paths, e.g.
+~/home/you/Documents/code/my-project~. That mirrors what terminal ~pi~
+does (~-v "$PWD:$PWD" -w "$PWD"~), so a session started in the terminal
+continues in the browser and back — identical cwds, identical
+per-directory session buckets. There is no ~/workspace~ to type: that
+was an empty leftover in early images and is now gone from the image
+entirely. To narrow what pi-web can reach, edit the ~Volume=%h:%h~
+lines in the repo's ~pi-web*.container~ down to a smaller root (e.g.
+your code directory), re-run ~./pi_setup.sh~, and ~pi web restart~;
+pi-web's own ~pathAccess.allowedPaths~ (Settings → General) additionally
+gates which roots may be added as projects.
+
 * Testing
 
 ~pi build~ runs the smoke suite automatically after every rebuild — skip with
