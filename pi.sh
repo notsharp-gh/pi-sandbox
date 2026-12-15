@@ -265,6 +265,7 @@ web_status() {
     if [ -f "$WEB_PROJECTS_CONF" ]; then
         n=$(grep -c '^Volume=' "$WEB_PROJECTS_CONF" 2>/dev/null) || n=0
         echo "pi: projects: $n registered"
+        sed -n 's/^Volume=\([^:]*\):.*$/pi:   \1/p' "$WEB_PROJECTS_CONF"
         if [ ! -f "$WEB_APPLIED_MARKER" ] || [ "$WEB_PROJECTS_CONF" -nt "$WEB_APPLIED_MARKER" ]; then
             echo "pi: pending:  registrations not live yet — apply with: pi web restart"
         fi

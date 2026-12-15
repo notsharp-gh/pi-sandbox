@@ -368,8 +368,8 @@ Because mounts use real paths, a session started in the terminal
 continues in the browser and back — identical cwds, identical
 per-directory session buckets. There is no ~/workspace~ to type: that
 was an empty leftover in early images and is now gone from the image
-entirely. The registered set lives in
-~/.config/containers/systemd/container.d/50-projects.conf~; the same
+entirely. ~pi web~ lists the registered set; it lives in
+~/.config/containers/systemd/container.d/50-projects.conf~, and the same
 list shows in pi-web's Settings → General.
 
 * Testing
