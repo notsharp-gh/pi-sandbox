@@ -214,6 +214,15 @@ check "pi-web web unit consistent (volumes, passthrough, port, ordering)" "PI_WE
 check "pi_setup.sh installs the pi-web units" "pi-web-sessiond" \
     sh -c "grep -q 'pi-web-sessiond.container' '$ROOT/pi_setup.sh' && echo pi-web-sessiond"
 
+# 12. pi web subcommand wiring: dispatch case, health/status function,
+#     completion entry, and help text all present
+check "pi.sh exposes the pi web subcommand" "PI_WEB_SUBCMD_OK" \
+    sh -c "grep -q '^    web)' '$ROOT/pi.sh' \
+        && grep -q 'web_pi()' '$ROOT/pi.sh' \
+        && grep -q 'bump build sync web help' '$ROOT/pi.sh' \
+        && grep -q 'pi web <verb>' '$ROOT/pi.sh' \
+        && echo PI_WEB_SUBCMD_OK"
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1

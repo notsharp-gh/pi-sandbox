@@ -17,6 +17,8 @@ _pi() {
             COMPREPLY=($(compgen -W "text json rpc" -- "$cur")); return ;;
         --tools|--exclude-tools)
             COMPREPLY=($(compgen -W "read bash edit write grep find ls codemode tool_search" -- "$cur")); return ;;
+        web)
+            COMPREPLY=($(compgen -W "status start restart stop logs doctor" -- "$cur")); return ;;
         --export|--session|--session-dir)
             local IFS=$'\n'
             COMPREPLY=($(compgen -f -- "$cur")); return ;;
@@ -25,7 +27,7 @@ _pi() {
         COMPREPLY=($(compgen -W "$flags" -- "$cur")); return
     fi
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "bump build sync help" -- "$cur")); return
+        COMPREPLY=($(compgen -W "bump build sync web help" -- "$cur")); return
     fi
 }
 complete -o filenames -F _pi pi
@@ -127,6 +129,101 @@ bump_pi() {
     exit 0
 }
 
+# pi web — operate the pi-web systemd units (installed by pi_setup.sh step
+# 9). Thin delegation to systemctl/journalctl plus a real health probe: the
+# web server is asked for the session list through its own container, and a
+# 502 there means the session daemon is unreachable — something unit status
+# alone does not reveal. `pi web doctor` runs pi-web's own diagnostics in a
+# throwaway container. The host needs nothing but podman.
+WEB_UNITS="pi-web-sessiond.service pi-web.service"
+
+web_status() {
+    healthy=1
+    for u in $WEB_UNITS; do
+        state=$(systemctl --user is-active "$u" 2>/dev/null) || :
+        [ -n "$state" ] || state=unknown
+        printf 'pi: %-28s %s\n' "$u" "$state"
+        [ "$state" = active ] || healthy=0
+    done
+    if [ "$healthy" -eq 1 ]; then
+        code=$(podman exec pi-web curl -s -o /dev/null -w '%{http_code}' \
+            --max-time 5 http://127.0.0.1:8504/api/machines/local/sessions \
+            2>/dev/null) || code=000
+        case "$code" in
+            502|503)
+                echo "pi: health: session daemon UNREACHABLE (HTTP $code) — fix: pi web restart"
+                healthy=0
+                ;;
+            000)
+                echo "pi: health: web server not answering — try again shortly, or: pi web logs"
+                healthy=0
+                ;;
+            *)
+                echo "pi: health: session daemon reachable"
+                ;;
+        esac
+    else
+        echo "pi: health: not probed (units not active) — fix: pi web start"
+    fi
+    echo "pi: URL: http://127.0.0.1:8504"
+    [ "$healthy" -eq 1 ]
+}
+
+web_pi() {
+    command -v systemctl >/dev/null 2>&1 \
+        && systemctl --user show-environment >/dev/null 2>&1 || {
+        echo "pi: no systemd user session — pi web needs the host's systemd" >&2
+        echo "pi: see the README's pi-web section for the manual path" >&2
+        exit 1
+    }
+    UNIT_DIR="$HOME/.config/containers/systemd"
+    if [ ! -f "$UNIT_DIR/pi-web.container" ] \
+        || [ ! -f "$UNIT_DIR/pi-web-sessiond.container" ]; then
+        echo "pi: pi-web units are not installed — run: $SCRIPT_DIR/pi_setup.sh" >&2
+        exit 1
+    fi
+    case "${1:-status}" in
+        status)
+            web_status
+            ;;
+        start)
+            if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
+                build_image
+            fi
+            systemctl --user enable --now $WEB_UNITS
+            web_status
+            ;;
+        stop)
+            systemctl --user stop $WEB_UNITS
+            echo "pi: pi-web stopped (start again with: pi web start)"
+            ;;
+        restart)
+            systemctl --user restart $WEB_UNITS
+            sleep 3
+            web_status
+            ;;
+        logs)
+            exec journalctl --user -f -u pi-web-sessiond.service -u pi-web.service
+            ;;
+        doctor)
+            if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
+                build_image
+            fi
+            exec podman run --rm \
+                -v pi-agent-home:/root/.pi/agent \
+                -v pi-npm-global:/opt/npm-global \
+                -v pi-asdf:/opt/asdf \
+                -v pi-web-data:/root/.pi-web \
+                -e PI_WEB_CONFIG=/root/.pi-web/config.json \
+                "$IMAGE" -- /root/.pi/agent/npm/node_modules/.bin/pi-web doctor
+            ;;
+        *)
+            echo "usage: pi web [status|start|restart|stop|logs|doctor]" >&2
+            exit 2
+            ;;
+    esac
+}
+
 case "${1:-}" in
     build)
         build_image
@@ -136,6 +233,10 @@ case "${1:-}" in
         bump_pi "${2:-}"
         exit 0
         ;;
+    web)
+        web_pi "${2:-}"
+        exit 0
+        ;;
     sync)
         exec "$SCRIPT_DIR/pi_setup.sh" --sync
         ;;
@@ -143,7 +244,7 @@ case "${1:-}" in
         cat <<'HELP'
 pi — containerized pi wrapper (pi-sandbox image, podman)
 
-usage: pi [build|bump|sync|help] [pi-args...]
+usage: pi [build|bump|sync|web|help] [pi-args...]
 
   pi                start an interactive pi session for the current directory
   pi build          rebuild the image, prune dangling images, run smoke tests
@@ -151,6 +252,8 @@ usage: pi [build|bump|sync|help] [pi-args...]
   pi bump           update pi to the latest release, then rebuild + smoke
   pi bump --check   report current vs latest release (no changes)
   pi sync           reconcile packages.txt with installed packages (volume)
+  pi web            pi-web status + health (unit states, sessiond, URL)
+  pi web <verb>     start | restart | stop | logs | doctor
   pi help           this help (wrapper only — not passed to pi)
   pi <pi-args>      anything else is passed to the real pi inside the container
 
@@ -173,6 +276,7 @@ examples:
   pi -r                 resume a session of this project
   pi build && pi        rebuild the image, then chat
   pi bump --check       peek at the latest pi release
+  pi web                check pi-web health (units, session daemon, URL)
   pi --version          pi version inside the image
 HELP
         exit 0

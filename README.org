@@ -58,6 +58,7 @@ OPENROUTER_API_KEY=sk-or-...
 pi              # interactive pi session for the current directory
 pi build        # rebuild the image, prune dangling, run smoke tests
 pi bump         # update pi to the latest release, rebuild + smoke
+pi web          # pi-web health & control (status/start/restart/stop/logs/doctor)
 pi help         # wrapper help (subcommands, state layout, examples)
 pi -r           # resume: session selector for this project (Tab = all projects)
 pi -c           # continue this project's most recent session
@@ -81,6 +82,7 @@ volumes' state.
 | image inputs changed (~Dockerfile.pi~, ~entrypoint.sh~, pins) | ~pi build~ |
 | periodic security refresh (Debian/Node patches)      | ~pi build~      |
 | new pi release / periodic pi refresh                 | ~pi bump~      |
+| pi-web health / web UI acting up                     | ~pi web~        |
 | verify without rebuilding                             | ~tests/smoke.sh~ |
 
 ~pi~ only builds an image that is missing; ~pi_setup.sh~ likewise — so a pull
@@ -286,11 +288,21 @@ container, systemd restarts each independently on failure, and the two
 share sessiond's socket through the ~pi-web-data~ volume:
 
 #+begin_src sh
-./pi_setup.sh                                      # installs + starts both units
-systemctl --user status pi-web-sessiond pi-web     # both active (running)
-journalctl --user -u pi-web-sessiond -f            # session daemon logs
-systemctl --user restart pi-web-sessiond pi-web    # after image rebuilds etc.
+./pi_setup.sh     # installs + starts both units
+pi web            # health: unit states, session daemon reachability, URL
+pi web logs       # follow both units' journalctl logs
+pi web restart    # restart both (after image rebuilds, unit edits, crashes)
+pi web doctor     # pi-web's own diagnostics, in a throwaway container
 #+end_src
+
+~pi web~ is the operator entry point: it delegates to systemctl/journalctl
+(~start~, ~restart~, ~stop~, ~logs~), runs pi-web's own ~doctor~ in a
+throwaway container, and adds a real health probe — it asks the web
+server for the session list through its container, where a 502 means the
+session daemon is unreachable even though both units look active,
+exactly the failure plain status checks miss. Raw units if you prefer:
+~systemctl --user status pi-web-sessiond pi-web~; logs:
+~journalctl --user -u pi-web-sessiond -u pi-web~.
 
 Open http://127.0.0.1:8504 (loopback-only publish). systemd starts both
 units on login and restarts each on failure; for start-at-boot without an
@@ -351,7 +363,8 @@ They cover: entrypoint → pinned Node → pi, the ~--~ passthrough, default and
 per-project ~.tool-versions~ resolution, the AGENTS.md policy install (and
 its never-clobber guard), offline seeding of a fresh ~pi-asdf~ volume, the
 ~.setup-done~ guard, version-literal consistency (README tracks the pins),
-the login-shell PATH restoration, and pi-web unit consistency. Expected
+the login-shell PATH restoration, pi-web unit consistency, and the ~pi web~
+subcommand wiring. Expected
 pins are parsed from ~Dockerfile.pi~, so the tests track pin bumps
 automatically.
 
