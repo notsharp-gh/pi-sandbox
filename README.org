@@ -379,8 +379,8 @@ They cover: entrypoint → pinned Node → pi, the ~--~ passthrough, default and
 per-project ~.tool-versions~ resolution, the AGENTS.md policy install (and
 its never-clobber guard), offline seeding of a fresh ~pi-asdf~ volume, the
 ~.setup-done~ guard, version-literal consistency (README tracks the pins),
-the login-shell PATH restoration, pi-web unit consistency, and the ~pi web~
-subcommand wiring. Expected
+the login-shell PATH restoration, pi-web unit consistency, the ~pi web~
+subcommand wiring, and the fd binary behind the ~@~ file picker. Expected
 pins are parsed from ~Dockerfile.pi~, so the tests track pin bumps
 automatically.
 

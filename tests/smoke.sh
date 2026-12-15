@@ -225,6 +225,11 @@ check "pi.sh exposes the pi web subcommand" "PI_WEB_SUBCMD_OK" \
         && grep -q 'pi web <verb>' '$ROOT/pi.sh' \
         && echo PI_WEB_SUBCMD_OK"
 
+# 13. fd for the @ file picker: Debian's fd-find ships the binary as
+#     fdfind, which pi detects via systemBinaryNames
+check "fd present for @ file picker" "fdfind" \
+    podman run --rm --entrypoint sh "$IMAGE" -c 'command -v fdfind || command -v fd'
+
 echo
 echo "smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
