@@ -1,26 +1,27 @@
-# pi-web.container — podman quadlet unit for pi-web.
+# pi-web.container — podman quadlet for pi-web's web/API server.
 #
-# Installed by pi_setup.sh (step 9) into ~/.config/containers/systemd/;
-# the host's systemd then manages a dedicated pi-sandbox container running
-# pi-web's session daemon and web/API server. This gives pi-web's
-# "production install" semantics (auto-start on login, auto-restart,
-# journalctl logs) that its own installer can't provide inside a container
-# (no systemd there). Manage with:
-#   systemctl --user status|restart|stop pi-web
+# Serves the browser UI at http://127.0.0.1:8504 (loopback-only publish;
+# PI_WEB_HOST=0.0.0.0 binds wide inside the container so podman can
+# forward). Runs in its own container, restarted independently of the
+# session daemon; the two share sessiond's socket through the pi-web-data
+# volume. Installed by pi_setup.sh (step 9). Manage with:
+#   systemctl --user status|restart pi-web
 #   journalctl --user -u pi-web -f
 # See the pi-web section in README.org.
 
 [Unit]
-Description=pi-web (browser UI for the pi-sandbox)
+Description=pi-web web/API server (browser UI for the pi-sandbox)
+# The web server tolerates the daemon being absent, but start in order
+# (quadlet translates .container references to the generated services).
+Wants=pi-web-sessiond.container
+After=pi-web-sessiond.container
 
 [Container]
 ContainerName=pi-web
 Image=pi-sandbox
-# `--` engages the image entrypoint's passthrough; sessiond in the
-# background, the web/API server as PID 1 of the container.
-Exec=-- sh -c '/root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond & exec /root/.pi/agent/npm/node_modules/.bin/pi-web-server'
-# Bind wide inside the container so podman can forward the loopback-only
-# publish; PI_WEB_CONFIG lives in the persistent pi-web-data volume.
+# `--` engages the image entrypoint's passthrough; the launcher execs node,
+# so the server is PID 1 and receives signals directly.
+Exec=-- /root/.pi/agent/npm/node_modules/.bin/pi-web-server
 Environment=PI_WEB_HOST=0.0.0.0
 Environment=PI_WEB_PORT=8504
 Environment=PI_WEB_CONFIG=/root/.pi-web/config.json

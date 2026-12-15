@@ -1,0 +1,31 @@
+# pi-web-sessiond.container — podman quadlet for pi-web's session daemon.
+#
+# The session daemon owns every pi session and terminal; it runs in its own
+# container so systemd restarts it independently of the web server — the
+# same split pi-web's own service installer makes. The sessiond unix socket
+# lives in the shared pi-web-data volume, which the web unit also mounts.
+# Installed by pi_setup.sh (step 9). Manage with:
+#   systemctl --user status|restart pi-web-sessiond
+#   journalctl --user -u pi-web-sessiond -f
+# See the pi-web section in README.org.
+
+[Unit]
+Description=pi-web session daemon (owns pi sessions and terminals)
+
+[Container]
+ContainerName=pi-web-sessiond
+Image=pi-sandbox
+# `--` engages the image entrypoint's passthrough; the launcher execs node,
+# so the daemon is PID 1 and receives signals directly.
+Exec=-- /root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond
+Environment=PI_WEB_CONFIG=/root/.pi-web/config.json
+Volume=pi-agent-home:/root/.pi/agent
+Volume=pi-npm-global:/opt/npm-global
+Volume=pi-asdf:/opt/asdf
+Volume=pi-web-data:/root/.pi-web
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

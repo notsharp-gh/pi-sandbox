@@ -279,22 +279,26 @@ spawn commands) via ~/etc/profile.d/zz-pi-sandbox.sh~.
 container has none, so its preflight always fails with the
 ~systemd-run ENOENT~ error; that ✗ is expected. The same production
 semantics come from the host side instead: ~pi_setup.sh~ (step 9) installs
-a [[https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html][podman quadlet]] so the host's systemd manages a dedicated pi-sandbox
-container running both processes:
+two [[https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html][podman quadlets]] mirroring pi-web's own two-service design —
+~pi-web-sessiond~ (the session daemon: owns every pi session and
+terminal) and ~pi-web~ (the web/API server). Each runs in its own
+container, systemd restarts each independently on failure, and the two
+share sessiond's socket through the ~pi-web-data~ volume:
 
 #+begin_src sh
-./pi_setup.sh                       # installs + enables the pi-web.service unit
-systemctl --user status pi-web      # active (running)
-journalctl --user -u pi-web -f      # sessiond + web server logs
+./pi_setup.sh                                      # installs + starts both units
+systemctl --user status pi-web-sessiond pi-web     # both active (running)
+journalctl --user -u pi-web-sessiond -f            # session daemon logs
+systemctl --user restart pi-web-sessiond pi-web    # after image rebuilds etc.
 #+end_src
 
-Open http://127.0.0.1:8504 (loopback-only publish). systemd starts the unit
-on login and restarts it on failure; for start-at-boot without an
+Open http://127.0.0.1:8504 (loopback-only publish). systemd starts both
+units on login and restarts each on failure; for start-at-boot without an
 interactive login, run ~sudo loginctl enable-linger "$(id -un)"~ once.
-After editing ~pi-web.container~, re-run ~./pi_setup.sh~ and ~systemctl
---user restart pi-web~ (a restart interrupts active sessions). If
-~pi-web.service~ never appears after ~daemon-reload~, the quadlet generator
-rejected the unit file — see why with
+Restarting the session daemon interrupts active sessions. After editing
+the ~.container~ files, re-run ~./pi_setup.sh~ and restart both units. If
+a service never appears after ~daemon-reload~, the quadlet generator
+rejected its file — see why with
 ~/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun~
 (an unknown key in the [Container] section is fatal that way). pi-web's
 own state — settings, plugins — persists in the ~pi-web-data~ volume
@@ -305,19 +309,21 @@ container:
 podman run --rm -it -v pi-web-data:/root/.pi-web --entrypoint sh pi-sandbox
 #+end_src
 
-No systemd on the host? Run the same container by hand:
+No systemd on the host? Run both containers by hand (nothing supervises
+the processes in this mode):
 
 #+begin_src sh
+podman run -d --name pi-web-sessiond \
+  -v pi-agent-home:/root/.pi/agent -v pi-npm-global:/opt/npm-global \
+  -v pi-asdf:/opt/asdf -v pi-web-data:/root/.pi-web \
+  pi-sandbox -- /root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond
 podman run -d --name pi-web \
-  -v pi-agent-home:/root/.pi/agent \
-  -v pi-npm-global:/opt/npm-global \
-  -v pi-asdf:/opt/asdf \
-  -v pi-web-data:/root/.pi-web \
+  -v pi-agent-home:/root/.pi/agent -v pi-npm-global:/opt/npm-global \
+  -v pi-asdf:/opt/asdf -v pi-web-data:/root/.pi-web \
   -p 127.0.0.1:8504:8504 \
   pi-sandbox -- env PI_WEB_HOST=0.0.0.0 PI_WEB_PORT=8504 \
                       PI_WEB_CONFIG=/root/.pi-web/config.json \
-                 sh -c '/root/.pi/agent/npm/node_modules/.bin/pi-web-sessiond & \
-                        exec /root/.pi/agent/npm/node_modules/.bin/pi-web-server'
+                 /root/.pi/agent/npm/node_modules/.bin/pi-web-server
 #+end_src
 
 pi-web binds 127.0.0.1 by default — ~PI_WEB_HOST=0.0.0.0~ binds wide
@@ -367,7 +373,7 @@ git remote add origin <url> && git push -u origin master
 | ~entrypoint.sh~ | container entrypoint: pinned Node, exec pi |
 | ~agent/AGENTS.md~ | system-wide version policy, installed to the agent volume |
 | ~tests/smoke.sh~ | end-to-end smoke tests (throwaway volumes) |
-| ~pi-web.container~ | podman quadlet: systemd manages the pi-web container |
+| ~pi-web-sessiond.container~ / ~pi-web.container~ | podman quadlets: systemd manages the two pi-web containers |
 | ~.env~         | API keys, passed via ~podman --env-file~   |
 
 * Related
